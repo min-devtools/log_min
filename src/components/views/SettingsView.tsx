@@ -5,7 +5,8 @@ import { useState } from "react";
 import { useApp } from "../../store";
 import { useFonts } from "../../lib/useFonts";
 import { useKeepScroll } from "../../lib/useKeepScroll";
-import { THEMES, themeBase } from "../../lib/themes";
+import { themeBase } from "../../lib/themes";
+import { ThemeGrid } from "../../ui/ThemeGrid";
 import { FONT_SIZE_STEP } from "../../lib/fontScale";
 import { EDITOR_LABELS, loadEditorApp, saveEditorApp, type EditorApp } from "../../lib/editor";
 
@@ -34,10 +35,8 @@ export function SettingsView({ active }: { active: boolean }) {
           <div className="settings-row">
             <span className="settings-icon"><Icon name={themeBase(theme) === "dark" ? "moon" : "sun"} size={15} /></span>
             <div className="settings-copy"><strong>Theme</strong><span>Palette applies across the workspace and payload views.</span></div>
-            <div className="settings-control">
-              <select className="settings-select" value={theme} onChange={(event) => setTheme(event.target.value)}><optgroup label="Dark">{THEMES.filter((item) => item.base === "dark").map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup><optgroup label="Light">{THEMES.filter((item) => item.base === "light").map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup></select>
-            </div>
           </div>
+          <ThemeGrid value={theme} onChange={setTheme} />
           <div className="settings-row">
             <span className="settings-icon"><Icon name="braces" size={15} /></span>
             <div className="settings-copy"><strong>Interface font size</strong><span>Scales all interface text in 0.5px steps. Current: {uiFontSize}px.</span></div>
