@@ -16,7 +16,9 @@ const QUEUE_CAP: usize = 50_000;
 const BATCH_MAX: usize = 500;
 const FLUSH_MS: u64 = 33;
 const TAIL_POLL_MS: u64 = 100;
-const FIRST_ATTACH_TAIL_BYTES: u64 = 64 * 1024;
+/// Per-poll read ceiling. Sized so a multi-hundred-MB backfill lands in a few
+/// polls instead of hundreds: 8 MB every TAIL_POLL_MS is ~80 MB/s.
+const TAIL_CHUNK_BYTES: u64 = 8 << 20;
 /// SIGTERM → SIGKILL grace for a cmd source (unix only: Windows has no soft kill)
 #[cfg(unix)]
 const KILL_GRACE_MS: u64 = 3_000;
@@ -256,8 +258,11 @@ fn spawn_batcher(
     })
 }
 
-/// Send helper: counts drops instead of blocking when the queue is full.
-fn push_line(
+/// Send helper: awaits queue space rather than dropping. A full queue means the
+/// batcher is behind, not that the line is worthless — and the batcher drains
+/// unconditionally every FLUSH_MS, so the wait always ends. Only a closed
+/// channel (source stopped, receiver gone) counts as a drop.
+async fn push_line(
     tx: &mpsc::Sender<BatchLine>,
     dropped: &AtomicU64,
     seq: &AtomicU64,
@@ -269,7 +274,7 @@ fn push_line(
         raw,
         stream,
     };
-    if tx.try_send(line).is_err() {
+    if tx.send(line).await.is_err() {
         dropped.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -281,13 +286,11 @@ struct TailState {
     file: Option<Handle>,
     offset: u64,
     partial: Vec<u8>,
-    /// mid-file attach: discard bytes until the first '\n' (torn line)
-    skip_torn: bool,
 }
 
 /// One poll pass: detect rotation/truncate/appearance, read new complete lines.
 /// Pure-ish (fs only, no channels) so the logic is unit-testable.
-fn tail_poll(path: &str, st: &mut TailState, first_attach: bool) -> std::io::Result<Vec<String>> {
+fn tail_poll(path: &str, st: &mut TailState) -> std::io::Result<Vec<String>> {
     // opening up front doubles as the existence check and as the identity probe:
     // a `Handle` compares by (dev, ino) on unix and by volume + file index on
     // Windows, so a same-named replacement file is never mistaken for ours.
@@ -296,41 +299,13 @@ fn tail_poll(path: &str, st: &mut TailState, first_attach: bool) -> std::io::Res
     let first_open = st.file.is_none();
 
     if first_open || probe != *st.file.as_ref().unwrap() {
-        // first open or rotation (file replaced) — rotation reads from 0
+        // first open or rotation (file replaced) — both read the file whole. This
+        // is a viewer, not `tail -f`: opening a 200k-line log must show all 200k.
         let mut handle = probe;
-        let f = handle.as_file_mut();
-        let start = if first_open && first_attach && size > FIRST_ATTACH_TAIL_BYTES {
-            size - FIRST_ATTACH_TAIL_BYTES
-        } else {
-            0
-        };
-        f.seek(SeekFrom::Start(start))?;
-        // if the first attach lands mid-line, walk back to the previous newline
-        // so the last (possibly very long) line is not discarded as "torn".
-        let mut start = start;
-        if first_open && first_attach && start > 0 {
-            let mut pos = start as i64;
-            let mut byte = [0u8; 1];
-            while pos > 0 {
-                pos -= 1;
-                f.seek(SeekFrom::Start(pos as u64))?;
-                if f.read(&mut byte).unwrap_or(0) == 0 {
-                    break;
-                }
-                if byte[0] == b'\n' {
-                    start = (pos + 1) as u64;
-                    break;
-                }
-            }
-            if pos == 0 {
-                start = 0;
-            }
-            f.seek(SeekFrom::Start(start))?;
-        }
+        handle.as_file_mut().seek(SeekFrom::Start(0))?;
         st.file = Some(handle);
-        st.offset = start;
+        st.offset = 0;
         st.partial.clear();
-        st.skip_torn = false;
     } else if size < st.offset {
         // truncated in place
         st.file
@@ -345,17 +320,11 @@ fn tail_poll(path: &str, st: &mut TailState, first_attach: bool) -> std::io::Res
     let mut lines = Vec::new();
     if size > st.offset {
         let f = st.file.as_mut().unwrap().as_file_mut();
-        let mut chunk = vec![0u8; (size - st.offset).min(1 << 20) as usize];
+        let mut chunk = vec![0u8; (size - st.offset).min(TAIL_CHUNK_BYTES) as usize];
         let n = f.read(&mut chunk)?;
         chunk.truncate(n);
         st.offset += n as u64;
         for b in chunk {
-            if st.skip_torn {
-                if b == b'\n' {
-                    st.skip_torn = false;
-                }
-                continue;
-            }
             if b == b'\n' {
                 let raw = String::from_utf8_lossy(&st.partial).into_owned();
                 st.partial.clear();
@@ -381,23 +350,18 @@ pub fn start_file(app: AppHandle, manager: &SourceManager, id: String, path: Str
             file: None,
             offset: 0,
             partial: Vec::new(),
-            skip_torn: false,
         };
-        let mut first_attach = true;
         let mut was_live = false;
         loop {
             let existed_before = st.file.is_some();
-            match tail_poll(&path, &mut st, first_attach) {
+            match tail_poll(&path, &mut st) {
                 Ok(lines) => {
-                    if st.file.is_some() {
-                        first_attach = false;
-                    }
                     if !was_live {
                         was_live = true;
                         emit_status(&app, &id2, "live", None, None, None, Some(now_ms()));
                     }
                     for raw in lines {
-                        push_line(&tx, &dropped2, &seq, raw, "file");
+                        push_line(&tx, &dropped2, &seq, raw, "file").await;
                     }
                 }
                 Err(_) => {
@@ -775,7 +739,7 @@ pub fn start_http(
                                     if b == b'\n' {
                                         let raw = String::from_utf8_lossy(&partial).into_owned();
                                         partial.clear();
-                                        push_line(&tx, &dropped, &seq, raw, "file");
+                                        push_line(&tx, &dropped, &seq, raw, "file").await;
                                     } else {
                                         partial.push(b);
                                     }
@@ -852,7 +816,7 @@ async fn read_pipe<R>(
                 while raw.ends_with('\n') || raw.ends_with('\r') {
                     raw.pop();
                 }
-                push_line(&tx, &dropped, &seq, raw, stream);
+                push_line(&tx, &dropped, &seq, raw, stream).await;
             }
         }
     }
@@ -868,7 +832,6 @@ mod tests {
             file: None,
             offset: 0,
             partial: Vec::new(),
-            skip_torn: false,
         }
     }
 
@@ -876,7 +839,7 @@ mod tests {
     const ECHO_OK: &str = "echo ok";
 
     fn poll_all(path: &str, st: &mut TailState) -> Vec<String> {
-        tail_poll(path, st, false).unwrap_or_default()
+        tail_poll(path, st).unwrap_or_default()
     }
 
     #[test]
@@ -911,23 +874,33 @@ mod tests {
     }
 
     #[test]
-    fn tail_first_attach_keeps_long_final_line() {
-        // regression: a final line longer than FIRST_ATTACH_TAIL_BYTES must not
-        // be silently discarded because the 64 KB tail lands mid-line.
+    fn tail_first_attach_reads_the_whole_file_not_just_the_end() {
+        // regression: attaching used to seek to the last 64 KB, so opening a big
+        // log showed a few hundred trailing lines and silently hid the rest.
         let dir = std::env::temp_dir().join(format!("logmin-test-long-{}-end", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("long.log");
         let p = path.to_str().unwrap();
 
-        let prefix = "header line\n";
-        let long = "x".repeat(FIRST_ATTACH_TAIL_BYTES as usize + 1_000);
-        std::fs::write(&path, format!("{}{}\n", prefix, long)).unwrap();
+        // comfortably past the old 64 KB ceiling, and past one 8 MB chunk so the
+        // multi-poll drain is covered too
+        let total = 100_000;
+        let body: String = (0..total).map(|i| format!("line {i} {}\n", "p".repeat(120))).collect();
+        assert!(body.len() as u64 > TAIL_CHUNK_BYTES);
+        std::fs::write(&path, &body).unwrap();
 
         let mut st = fresh();
-        let lines = tail_poll(p, &mut st, true).unwrap();
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].len(), long.len());
-        assert!(lines[0].chars().all(|c| c == 'x'));
+        let mut lines = Vec::new();
+        loop {
+            let batch = tail_poll(p, &mut st).unwrap();
+            if batch.is_empty() {
+                break;
+            }
+            lines.extend(batch);
+        }
+        assert_eq!(lines.len(), total);
+        assert!(lines[0].starts_with("line 0 "));
+        assert!(lines[total - 1].starts_with(&format!("line {} ", total - 1)));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -949,7 +922,7 @@ mod tests {
 
         // rotation: remove + recreate (different file) → read from 0
         std::fs::remove_file(&path).unwrap();
-        assert!(tail_poll(p, &mut st, false).is_err()); // gone → reader goes idle
+        assert!(tail_poll(p, &mut st).is_err()); // gone → reader goes idle
         st.file = None; // reader loop clears the handle on error, mirror that
         std::fs::write(&path, "fresh\n").unwrap();
         assert_eq!(poll_all(p, &mut st), vec!["fresh"]);

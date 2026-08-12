@@ -16,5 +16,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // tests run under vitest (its own transform, node globals) — the app build
+  // typechecks DOM-only, so keep them out. Matches the sibling _min apps.
+  "exclude": ["src/**/*.test.ts"]
 }

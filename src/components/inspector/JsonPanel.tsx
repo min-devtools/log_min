@@ -4,6 +4,7 @@ import { findMarks, filterJsonFields, jsonFields } from "../../lib/jsonTree";
 import type { SelectedLine } from "../../lib/types";
 import { Icon } from "../../ui/Icon";
 import { ToolButton } from "../../ui/ToolButton";
+import { useMarkNav, type MarkNav } from "../../ui/useMarkNav";
 
 function primitiveClass(value: unknown): string {
   if (value === null || typeof value === "boolean") return "tok-bool";
@@ -146,7 +147,7 @@ function SearchBar({
   onQuery,
   caseSensitive,
   onCaseSensitive,
-  count,
+  nav,
   onClose,
 }: {
   inputRef: React.RefObject<HTMLInputElement>;
@@ -154,7 +155,7 @@ function SearchBar({
   onQuery: (query: string) => void;
   caseSensitive: boolean;
   onCaseSensitive: (caseSensitive: boolean) => void;
-  count: string;
+  nav: MarkNav;
   onClose: () => void;
 }) {
   return (
@@ -168,6 +169,10 @@ function SearchBar({
         onChange={(e) => onQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            nav.step(e.shiftKey ? -1 : 1);
+          }
         }}
       />
       <button
@@ -178,7 +183,27 @@ function SearchBar({
       >
         Aa
       </button>
-      <span className="match-count">{count}</span>
+      <span className="match-count">{nav.label}</span>
+      <button
+        type="button"
+        className="find-step"
+        title="Previous match (⇧↵)"
+        aria-label="Previous match"
+        disabled={!nav.count}
+        onClick={() => nav.step(-1)}
+      >
+        <Icon name="chevron-up" size={13} />
+      </button>
+      <button
+        type="button"
+        className="find-step"
+        title="Next match (↵)"
+        aria-label="Next match"
+        disabled={!nav.count}
+        onClick={() => nav.step(1)}
+      >
+        <Icon name="chevron-down" size={13} />
+      </button>
     </div>
   );
 }
@@ -199,6 +224,7 @@ export function JsonPanel({ line, onCopy }: {
   const [query, setQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
 
   const bigPayload = !!pretty && containers.length > 0 && pretty.length > 50_000;
   useLayoutEffect(
@@ -221,6 +247,9 @@ export function JsonPanel({ line, onCopy }: {
     for (const path of forceExpand) next.delete(path);
     return next;
   }, [q, filtered, userCollapsed]);
+
+  // ⏎ steps through the marks the tree just painted, in document order
+  const nav = useMarkNav(treeRef, searchOpen && !!q, [q, caseSensitive, collapsed, line]);
 
   const toggle = (path: string) => {
     setUserCollapsed((current) => {
@@ -253,7 +282,6 @@ export function JsonPanel({ line, onCopy }: {
 
   const collapsedCount = containers.reduce((count, path) => count + Number(collapsed.has(path)), 0);
   const matchCount = q ? filtered.length : 0;
-  const totalCount = allFields.length;
 
   if (!line) {
     return (
@@ -276,7 +304,7 @@ export function JsonPanel({ line, onCopy }: {
           onQuery={setQuery}
           caseSensitive={caseSensitive}
           onCaseSensitive={setCaseSensitive}
-          count={q ? `${matchCount}/${totalCount}` : ""}
+          nav={nav}
           onClose={closeSearch}
         />
       )}
@@ -305,7 +333,7 @@ export function JsonPanel({ line, onCopy }: {
         </div>
       </div>
       {pretty ? (
-        <div className="json-tree-view" role="tree" aria-label="JSON tree">
+        <div className="json-tree-view" role="tree" aria-label="JSON tree" ref={treeRef}>
           <div className="json-tree-content">
             <JsonNode value={hit!.value} path="$" name={null} depth={0} trailing={false} collapsed={collapsed} query={q} caseSensitive={caseSensitive} onToggle={toggle} />
           </div>
