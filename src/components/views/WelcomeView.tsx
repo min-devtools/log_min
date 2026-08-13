@@ -8,14 +8,13 @@ export function WelcomeView({ active }: { active: boolean }) {
   const scrollRef = useKeepScroll<HTMLElement>(active);
   const sources = useApp((s) => s.sources);
   const savedSources = sources.filter((source) => !source.transient);
-  const { openTab, editSource, setCommandOpen } = useApp.getState();
+  const { editSource, openLogFiles } = useApp.getState();
 
   const actions: { icon: IconName; label: string; desc: string; onClick: () => void }[] = [
-    { icon: "terminal", label: "Run a command", desc: "npm run dev, mvn… with ▶/⏹/⟳ and kill-tree.", onClick: () => editSource(null, { kind: "cmd" }) },
-    { icon: "docs", label: "Tail a file", desc: "Rotation-aware tail of any log file.", onClick: () => editSource(null, { kind: "file" }) },
+    { icon: "terminal", label: "Save a command", desc: "Keep a dev command ready to run and restart.", onClick: () => editSource(null, { kind: "cmd" }) },
+    { icon: "docs", label: "Save a file tail", desc: "Keep a file source you return to regularly.", onClick: () => editSource(null, { kind: "file" }) },
     { icon: "globe", label: "SSH tail a server", desc: "ssh user@host tail -F, managed like any command.", onClick: () => editSource(null, { kind: "cmd", command: "ssh user@host tail -F /var/log/app.log" }) },
     { icon: "search", label: "Stream over HTTP", desc: "Poll a remote .log URL — only new lines transfer.", onClick: () => editSource(null, { kind: "http" }) },
-    { icon: "settings", label: "Settings", desc: "Theme, fonts and density.", onClick: () => openTab("settings") },
   ];
 
   return (
@@ -31,17 +30,18 @@ export function WelcomeView({ active }: { active: boolean }) {
             <h1 className="welcome-title">LogMin</h1>
             <p className="welcome-text">
               {savedSources.length
-                ? "Pick a source from the sidebar, or add another file or command."
-                : "A tiny log viewer + command runner. Tail files, run dev commands, and keep every line searchable and copyable."}
+                ? "Open logs now, or return to a saved source from the sidebar."
+                : "Open a log file and start reading immediately. Save only the streams you want to reuse."}
             </p>
             <div className="welcome-actions">
-              <ToolButton variant="primary" onClick={() => editSource(null)}>
-                <Icon name="plus" /> New source
-              </ToolButton>
-              <ToolButton onClick={() => setCommandOpen(true)}>
-                <Icon name="search" /> Search everywhere
+              <ToolButton variant="primary" onClick={() => void openLogFiles()}>
+                <Icon name="docs" /> Open log files…
               </ToolButton>
             </div>
+            {/* hint, not a button: the CTA above and the titlebar already open the picker */}
+            <p className="welcome-drop-note">
+              <Icon name="download" size={14} /> Drop .log, .txt, or .jsonl files anywhere — or press ⌘O
+            </p>
           </div>
         </div>
 

@@ -7,6 +7,7 @@ import { Combobox } from "../../ui/Combobox";
 import { SectionVeil } from "../../ui/SectionVeil";
 import { ToolButton } from "../../ui/ToolButton";
 import { Icon } from "../../ui/Icon";
+import { useDisclosure } from "../../ui/useDisclosure";
 import { runtimeOf, useApp } from "../../store";
 import { bufferFor } from "../../lib/ring";
 import { openLocation } from "../../lib/editor";
@@ -60,7 +61,7 @@ export function LogView({ sourceId, active }: Props) {
   );
   const version = useFrameVersion(active, readVersion);
   // actions are stable — getState() avoids subscribing to the whole store
-  const { startSource, sendStdin, showToast, editSource, setInspectLine, saveSource } =
+  const { startSource, stopSource, sendStdin, showToast, editSource, setInspectLine, saveSource, openInspector } =
     useApp.getState();
 
   const ring = bufferFor(sourceId);
@@ -141,6 +142,10 @@ export function LogView({ sourceId, active }: Props) {
   const isCmd = def?.kind === "cmd";
   const live = rt.status === "live";
   const exited = isCmd && rt.status === "idle" && rt.exitCode !== undefined && rt.exitCode !== null;
+  const toolsMenu = useDisclosure();
+  const runLabel = isCmd ? (live ? "Restart" : "Start") : def?.kind === "http" ? "Stream" : "Tail";
+  const runIcon = isCmd && live ? "refresh" : "play";
+  const canRun = isCmd || !live;
 
   const commitCap = useCallback(
     (text: string) => {
@@ -204,8 +209,11 @@ export function LogView({ sourceId, active }: Props) {
     [selection.onRowClick],
   );
   const onInspect = useCallback(
-    (l: LogLine, addr: unknown) => selection.selectSingle(l, addr as number),
-    [selection.selectSingle],
+    (l: LogLine, addr: unknown) => {
+      selection.selectSingle(l, addr as number);
+      openInspector();
+    },
+    [selection.selectSingle, openInspector],
   );
   const onCopyRaw = useCallback((raw: string) => void copyText(raw, "Complete raw line."), [copyText]);
   const onToggleExpand = useCallback(
@@ -353,29 +361,31 @@ export function LogView({ sourceId, active }: Props) {
             </ToolButton>
           )}
           <ToolButton
-            iconOnly
+            className="log-run-primary"
+            variant="primary"
+            disabled={!canRun}
+            title={`${runLabel} (⌘↵)`}
+            onClick={() => void startSource(sourceId)}
+          >
+            <Icon name={runIcon} /> {runLabel}
+          </ToolButton>
+          {live && (
+            <ToolButton variant="danger" title="Stop source" onClick={() => void stopSource(sourceId)}>
+              <Icon name="stop" /> Stop
+            </ToolButton>
+          )}
+          <ToolButton
             title={viewport.follow ? "Pause follow" : "Resume follow"}
             aria-label="Toggle follow"
             aria-pressed={viewport.follow}
             className={`log-view-toggle ${viewport.follow ? "active" : ""}`}
             onClick={() => (viewport.follow ? viewport.pauseFollow() : viewport.resumeFollow())}
           >
-            <Icon name="arrow-down" />
-          </ToolButton>
-          <ToolButton
-            iconOnly
-            title={wrap ? "Disable live wrap" : "Wrap long log lines"}
-            aria-label="Toggle live wrap"
-            aria-pressed={wrap}
-            className={`log-view-toggle ${wrap ? "active" : ""}`}
-            onClick={() => setWrap((value) => !value)}
-          >
-            <Icon name="wrap-text" />
+            <Icon name="arrow-down" /> {viewport.follow ? "Following" : "Paused"}
           </ToolButton>
           {(["err", "warn"] as const).map((lv) => (
             <ToolButton
               key={lv}
-              iconOnly
               title={levelFilter.has(lv) ? "Show all levels again" : `Show only ${lv === "err" ? "error" : "warning"} lines (live)`}
               aria-label={`Filter ${lv} lines`}
               aria-pressed={levelFilter.has(lv)}
@@ -389,61 +399,61 @@ export function LogView({ sourceId, active }: Props) {
                 })
               }
             >
-              <Icon name={lv === "err" ? "alert-circle" : "alert-triangle"} />
+              <Icon name={lv === "err" ? "alert-circle" : "alert-triangle"} /> {lv === "err" ? "Err" : "Warn"}
             </ToolButton>
           ))}
           <ToolButton
-            iconOnly
-            title={showTime ? "Hide receive times" : "Show receive time of every line"}
-            aria-label="Toggle timestamps"
-            aria-pressed={showTime}
-            className={`log-view-toggle ${showTime ? "active" : ""}`}
-            onClick={() => setShowTime((value) => !value)}
-          >
-            <Icon name="clock" />
-          </ToolButton>
-          <ToolButton
-            iconOnly
-            title={syntax ? "Disable syntax colors" : "Color strings, numbers, keys and brackets"}
-            aria-label="Toggle syntax colors"
-            aria-pressed={syntax}
-            className={`log-view-toggle ${syntax ? "active" : ""}`}
-            onClick={() => setSyntax((value) => !value)}
-          >
-            <Icon name="sparkles" />
-          </ToolButton>
-          <ToolButton
-            iconOnly
-            title="Search (⌘F)"
-            aria-label="Search"
+            className="log-find"
+            title="Find in this buffer (⌘F)"
+            aria-label="Find in logs"
             onClick={search.openSearch}
           >
-            <Icon name="search" />
+            <Icon name="search" /> Find
           </ToolButton>
-          <div className="log-cap" title="Lines kept in the buffer. Unlimited has no line or memory limit.">
-            <Combobox
-              value={capValue}
-              freeText
-              options={[
-                { value: "1k", hint: "1 000 lines" },
-                { value: "5k", hint: "5 000 lines" },
-                { value: "10k", hint: "10 000 lines" },
-                { value: "50k", hint: "50 000 lines" },
-                { value: "100k", hint: "100 000 lines" },
-                { value: "Unlimited", hint: "No retention limit" },
-              ]}
-              onChange={commitCap}
-            />
-          </div>
-          <ToolButton iconOnly title="Save the retained buffer to a file" aria-label="Save buffer to file" onClick={() => void exportBuffer()}>
-            <Icon name="download" />
-          </ToolButton>
-          <ToolButton iconOnly title="Clear buffer (Ctrl+L) — captured errors are kept" aria-label="Clear buffer" onClick={clearBuffer}>
-            <Icon name="trash" />
-          </ToolButton>
-          <ToolButton iconOnly title="Edit source" aria-label="Edit source" onClick={() => editSource(sourceId)}>
-            <Icon name="pencil" />
-          </ToolButton>
+          <details className="log-tools-menu" {...toolsMenu}>
+            <summary className="tool-btn log-tools-summary" aria-label="View and buffer settings">
+              <Icon name="settings" /> View & buffer
+            </summary>
+            <div className="log-tools-popover">
+              <button type="button" className={`log-menu-item ${wrap ? "active" : ""}`} onClick={() => setWrap((value) => !value)}>
+                <Icon name="wrap-text" /> <span>Wrap long lines</span><kbd>{wrap ? "On" : "Off"}</kbd>
+              </button>
+              <button type="button" className={`log-menu-item ${showTime ? "active" : ""}`} onClick={() => setShowTime((value) => !value)}>
+                <Icon name="clock" /> <span>Receive timestamps</span><kbd>{showTime ? "On" : "Off"}</kbd>
+              </button>
+              <button type="button" className={`log-menu-item ${syntax ? "active" : ""}`} onClick={() => setSyntax((value) => !value)}>
+                <Icon name="sparkles" /> <span>Syntax colors</span><kbd>{syntax ? "On" : "Off"}</kbd>
+              </button>
+              <div className="log-menu-retention">
+                <span>Retained lines</span>
+                <div className="log-cap" title="Lines kept in the buffer. Unlimited has no line or memory limit.">
+                  <Combobox
+                    value={capValue}
+                    freeText
+                    options={[
+                      { value: "1k", hint: "1 000 lines" },
+                      { value: "5k", hint: "5 000 lines" },
+                      { value: "10k", hint: "10 000 lines" },
+                      { value: "50k", hint: "50 000 lines" },
+                      { value: "100k", hint: "100 000 lines" },
+                      { value: "Unlimited", hint: "No retention limit" },
+                    ]}
+                    onChange={commitCap}
+                  />
+                </div>
+              </div>
+              <div className="log-menu-separator" />
+              <button type="button" className="log-menu-item" onClick={() => void exportBuffer()}>
+                <Icon name="download" /> <span>Save buffer to file…</span>
+              </button>
+              <button type="button" className="log-menu-item" onClick={clearBuffer}>
+                <Icon name="trash" /> <span>Clear buffer</span><kbd>⌃L</kbd>
+              </button>
+              <button type="button" className="log-menu-item" onClick={() => editSource(sourceId)}>
+                <Icon name="pencil" /> <span>Edit saved source</span>
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -531,16 +541,25 @@ export function LogView({ sourceId, active }: Props) {
         {/* startup only: streaming batches clear it as soon as the first line lands */}
         <SectionVeil on={live && total === 0 && !filtered} label="Waiting for output…" />
         {total === 0 && !(live && !filtered) && (
-          <div className="empty-note" style={{ padding: 24 }}>
-            {filtered
-              ? search.filterQ
-                ? `No lines match “${search.filterQ}”. New matching output will appear here.`
-                : "No matching lines yet. New matching output will appear here."
-              : isCmd
-                ? "Press Start to run the command."
-                : def.kind === "http"
-                  ? "Press Stream to start polling the URL."
-                  : "Press Tail to start following the file."}
+          <div className="empty-note log-empty-state">
+            <Icon name={sourceIcon(def)} size={22} />
+            <strong>{filtered ? "No matching lines" : `${runLabel} this source`}</strong>
+            <span>
+              {filtered
+                ? search.filterQ
+                  ? `No lines match “${search.filterQ}”. New matching output will appear here.`
+                  : "New matching output will appear here."
+                : isCmd
+                  ? "Run the command and keep its output searchable here."
+                  : def.kind === "http"
+                    ? "Start polling the URL for new log lines."
+                    : "Follow the file and keep reading through rotation or truncation."}
+            </span>
+            {!filtered && !live && (
+              <ToolButton className="log-empty-action" variant="primary" onClick={() => void startSource(sourceId)}>
+                <Icon name="play" /> {runLabel}
+              </ToolButton>
+            )}
           </div>
         )}
       </div>

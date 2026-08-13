@@ -103,3 +103,76 @@ describe("source identity", () => {
     expect(useApp.getState().tabs[0].transient).toBeUndefined();
   });
 });
+
+describe("log-first shell", () => {
+  beforeEach(() => {
+    values.clear();
+    useApp.setState({
+      sources: [source("one")],
+      tabs: [{ id: "welcome", kind: "welcome", title: "Welcome", icon: "sparkles", iconClass: "soft-blue" }],
+      activeTabId: "welcome",
+      rightCollapsed: true,
+    });
+  });
+
+  it("removes the passive Welcome tab when a source opens", () => {
+    useApp.getState().openSourceTab("one");
+
+    expect(useApp.getState().tabs.map((tab) => tab.id)).toEqual(["src-one"]);
+    expect(useApp.getState().activeTabId).toBe("src-one");
+  });
+
+  it("removes Welcome when returning to an already-open source", () => {
+    useApp.setState({
+      tabs: [
+        sourceTab("one"),
+        { id: "welcome", kind: "welcome", title: "Welcome", icon: "sparkles", iconClass: "soft-blue" },
+      ],
+      activeTabId: "welcome",
+    });
+
+    useApp.getState().openSourceTab("one");
+
+    expect(useApp.getState().tabs.map((tab) => tab.id)).toEqual(["src-one"]);
+    expect(useApp.getState().activeTabId).toBe("src-one");
+  });
+
+  it("removes Welcome when an existing workflow tab is activated directly", () => {
+    useApp.setState({
+      tabs: [
+        sourceTab("one"),
+        { id: "welcome", kind: "welcome", title: "Welcome", icon: "sparkles", iconClass: "soft-blue" },
+      ],
+      activeTabId: "welcome",
+    });
+
+    useApp.getState().activateTab("src-one");
+
+    expect(useApp.getState().tabs.map((tab) => tab.id)).toEqual(["src-one"]);
+    expect(useApp.getState().activeTabId).toBe("src-one");
+  });
+
+  it("opens and persists the inspector only on an explicit inspect action", () => {
+    useApp.getState().openInspector();
+
+    expect(useApp.getState().rightCollapsed).toBe(false);
+    expect(values.get("log:right-panel")).toBe("open");
+  });
+
+  it("stops every live source from any tab, and leaves idle ones alone", () => {
+    const stopSource = vi.fn(async () => {});
+    useApp.setState({
+      sources: [source("one"), source("two"), source("three")],
+      runtimes: {
+        one: { status: "live", lines: 0, bytes: 0 },
+        two: { status: "idle", lines: 0, bytes: 0 },
+        three: { status: "live", lines: 0, bytes: 0 },
+      } as never,
+      stopSource,
+    });
+
+    useApp.getState().stopAll();
+
+    expect(stopSource.mock.calls.map(([id]) => id)).toEqual(["one", "three"]);
+  });
+});

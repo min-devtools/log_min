@@ -4,6 +4,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useShallow } from "zustand/react/shallow";
 import { ToolButton } from "../../ui/ToolButton";
 import { Icon } from "../../ui/Icon";
+import { useDisclosure } from "../../ui/useDisclosure";
 import { runtimeOf, useApp } from "../../store";
 import { CONN_COLORS } from "../../lib/connColor";
 import { openLocation } from "../../lib/editor";
@@ -43,8 +44,9 @@ export function CombinedView({ collectionId, active }: Props) {
     [membersKey],
   );
   const version = useFrameVersion(active, readVersion);
-  const { showToast, setInspectLine } = useApp.getState();
+  const { showToast, setInspectLine, startSource, stopSource, openInspector } = useApp.getState();
 
+  const toolsMenu = useDisclosure();
   const rowH = useRowHeight();
   const uiFontSize = useApp((s) => s.uiFontSize);
   // the Errors dock owns ⌘F for its own in-tab search while it's the visible dock tab
@@ -149,8 +151,11 @@ export function CombinedView({ collectionId, active }: Props) {
     [selection.onRowClick],
   );
   const onInspect = useCallback(
-    (l: LogLine, addr: unknown) => selection.selectSingle(l, addr as MergedRef),
-    [selection.selectSingle],
+    (l: LogLine, addr: unknown) => {
+      selection.selectSingle(l, addr as MergedRef);
+      openInspector();
+    },
+    [selection.selectSingle, openInspector],
   );
   const onCopyRaw = useCallback((raw: string) => void copyText(raw, "Complete raw line."), [copyText]);
   const onToggleExpand = useCallback(
@@ -318,6 +323,20 @@ export function CombinedView({ collectionId, active }: Props) {
           {members.length === 0 && <span>No sources in this collection.</span>}
         </div>
         <div className="log-toolbar-actions">
+          <ToolButton
+            className="log-run-primary"
+            variant="primary"
+            disabled={!members.length}
+            title="Start all sources (⌘↵)"
+            onClick={() => members.forEach((id) => void startSource(id))}
+          >
+            <Icon name="play" /> Start all
+          </ToolButton>
+          {anyLive && (
+            <ToolButton variant="danger" title="Stop all live sources" onClick={() => members.forEach((id) => void stopSource(id))}>
+              <Icon name="stop" /> Stop all
+            </ToolButton>
+          )}
           {selectedCount > 0 && (
             <ToolButton
               iconOnly
@@ -330,29 +349,17 @@ export function CombinedView({ collectionId, active }: Props) {
             </ToolButton>
           )}
           <ToolButton
-            iconOnly
             title={viewport.follow ? "Pause follow (⌘↵)" : "Resume follow (⌘↵)"}
             aria-label="Toggle follow"
             aria-pressed={viewport.follow}
             className={`log-view-toggle ${viewport.follow ? "active" : ""}`}
             onClick={() => (viewport.follow ? viewport.pauseFollow() : viewport.resumeFollow())}
           >
-            <Icon name="arrow-down" />
-          </ToolButton>
-          <ToolButton
-            iconOnly
-            title={wrap ? "Disable live wrap" : "Wrap long log lines"}
-            aria-label="Toggle live wrap"
-            aria-pressed={wrap}
-            className={`log-view-toggle ${wrap ? "active" : ""}`}
-            onClick={() => setWrap((value) => !value)}
-          >
-            <Icon name="wrap-text" />
+            <Icon name="arrow-down" /> {viewport.follow ? "Following" : "Paused"}
           </ToolButton>
           {(["err", "warn"] as const).map((lv) => (
             <ToolButton
               key={lv}
-              iconOnly
               title={levelFilter.has(lv) ? "Show all levels again" : `Show only ${lv === "err" ? "error" : "warning"} lines (live)`}
               aria-label={`Filter ${lv} lines`}
               aria-pressed={levelFilter.has(lv)}
@@ -366,32 +373,28 @@ export function CombinedView({ collectionId, active }: Props) {
                 })
               }
             >
-              <Icon name={lv === "err" ? "alert-circle" : "alert-triangle"} />
+              <Icon name={lv === "err" ? "alert-circle" : "alert-triangle"} /> {lv === "err" ? "Err" : "Warn"}
             </ToolButton>
           ))}
-          <ToolButton
-            iconOnly
-            title={showTime ? "Hide receive times" : "Show receive time of every line"}
-            aria-label="Toggle timestamps"
-            aria-pressed={showTime}
-            className={`log-view-toggle ${showTime ? "active" : ""}`}
-            onClick={() => setShowTime((value) => !value)}
-          >
-            <Icon name="clock" />
+          <ToolButton className="log-find" title="Find across this collection (⌘F)" aria-label="Find in logs" onClick={search.openSearch}>
+            <Icon name="search" /> Find
           </ToolButton>
-          <ToolButton
-            iconOnly
-            title={syntax ? "Disable syntax colors" : "Color strings, numbers, keys and brackets"}
-            aria-label="Toggle syntax colors"
-            aria-pressed={syntax}
-            className={`log-view-toggle ${syntax ? "active" : ""}`}
-            onClick={() => setSyntax((value) => !value)}
-          >
-            <Icon name="sparkles" />
-          </ToolButton>
-          <ToolButton iconOnly title="Search (⌘F)" aria-label="Search" onClick={search.openSearch}>
-            <Icon name="search" />
-          </ToolButton>
+          <details className="log-tools-menu" {...toolsMenu}>
+            <summary className="tool-btn log-tools-summary" aria-label="View settings">
+              <Icon name="settings" /> View
+            </summary>
+            <div className="log-tools-popover">
+              <button type="button" className={`log-menu-item ${wrap ? "active" : ""}`} onClick={() => setWrap((value) => !value)}>
+                <Icon name="wrap-text" /> <span>Wrap long lines</span><kbd>{wrap ? "On" : "Off"}</kbd>
+              </button>
+              <button type="button" className={`log-menu-item ${showTime ? "active" : ""}`} onClick={() => setShowTime((value) => !value)}>
+                <Icon name="clock" /> <span>Receive timestamps</span><kbd>{showTime ? "On" : "Off"}</kbd>
+              </button>
+              <button type="button" className={`log-menu-item ${syntax ? "active" : ""}`} onClick={() => setSyntax((value) => !value)}>
+                <Icon name="sparkles" /> <span>Syntax colors</span><kbd>{syntax ? "On" : "Off"}</kbd>
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -445,7 +448,7 @@ export function CombinedView({ collectionId, active }: Props) {
               })()}
         </div>
         {total === 0 && (
-          <div className="empty-note" style={{ padding: 24 }}>
+          <div className="empty-note log-empty-state">
             {members.length === 0
               ? "Add sources to this collection to see their combined output."
               : filtered
@@ -454,7 +457,12 @@ export function CombinedView({ collectionId, active }: Props) {
                   : "No matching lines yet. New matching output will appear here."
                 : anyLive
                   ? "Waiting for output…"
-                  : "Press ▶ to start every source in this collection."}
+                  : "Start every source in this collection and read the merged stream here."}
+            {!filtered && !anyLive && members.length > 0 && (
+              <ToolButton className="log-empty-action" variant="primary" onClick={() => members.forEach((id) => void startSource(id))}>
+                <Icon name="play" /> Start all
+              </ToolButton>
+            )}
           </div>
         )}
       </div>

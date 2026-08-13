@@ -1,5 +1,4 @@
 import { motion, AnimatePresence } from "motion/react";
-import { useShallow } from "zustand/react/shallow";
 import { ToolButton } from "../ui/ToolButton";
 import { Badge } from "../ui/Badge";
 import { Icon } from "../ui/Icon";
@@ -13,38 +12,7 @@ export function Titlebar() {
   const temporaryCount = useApp((s) => s.sources.filter((x) => x.transient).length);
   // primitive selector: batches touch runtimes constantly, the count rarely changes
   const liveCount = useApp((s) => s.sources.filter((x) => s.runtimes[x.id]?.status === "live").length);
-  const { toggleTheme, toggleCompact, setCommandOpen, editSource, openTab, startSource, stopSource } = useApp.getState();
-
-  const activeTab = useApp((s) => s.tabs.find((t) => t.id === s.activeTabId));
-  const sourceId = activeTab?.kind === "source" ? activeTab.sourceId : undefined;
-  const collectionId = activeTab?.kind === "combined" ? activeTab.collectionId : undefined;
-
-  const def = useApp((s) => (sourceId ? s.sources.find((x) => x.id === sourceId) : undefined));
-  const status = useApp((s) => (sourceId ? s.runtimes[sourceId]?.status ?? "idle" : "idle"));
-  const members = useApp(
-    useShallow((s) => (collectionId ? s.sources.filter((x) => x.collectionId === collectionId).map((x) => x.id) : [])),
-  );
-  const anyLive = useApp((s) => members.some((id) => s.runtimes[id]?.status === "live"));
-
-  const isCmd = def?.kind === "cmd";
-  const live = status === "live";
-  const primaryDisabled = collectionId ? !members.length : !sourceId || (!isCmd && live);
-  const primaryTitle = collectionId
-    ? "Start all sources (⌘↵)"
-    : !sourceId
-      ? "Open a source (⌘N)"
-      : isCmd
-        ? live ? "Restart (⌘↵)" : "Start (⌘↵)"
-        : live ? "Streaming…" : def?.kind === "http" ? "Start streaming (⌘↵)" : "Start tailing (⌘↵)";
-  const stopDisabled = collectionId ? !anyLive : !sourceId || !live;
-  const runPrimary = () => {
-    if (collectionId) members.forEach((id) => void startSource(id));
-    else if (sourceId) void startSource(sourceId);
-  };
-  const runStop = () => {
-    if (collectionId) members.forEach((id) => void stopSource(id));
-    else if (sourceId) void stopSource(sourceId);
-  };
+  const { toggleTheme, toggleCompact, setCommandOpen, editSource, openTab, openLogFiles, stopAll } = useApp.getState();
 
   const tone = liveCount ? "green" : "idle";
   const label = liveCount
@@ -62,33 +30,28 @@ export function Titlebar() {
         <strong>LogMin</strong>
         <Badge tone={tone}>{label}</Badge>
       </div>
-      <button type="button" className="search" title="Search everywhere (⌘K)" onClick={() => setCommandOpen(true)}>
+      <button type="button" className="search" title="Quick Open (⌘K)" onClick={() => setCommandOpen(true)}>
         <Icon name="search" size={13} />
-        <span>Search Everywhere</span>
+        <span>Quick Open</span>
         <span style={{ marginLeft: "auto" }} />
         <kbd>⌘K</kbd>
       </button>
       <div className="toolbar">
-        <ToolButton
-          iconOnly
-          variant="primary"
-          title={primaryTitle}
-          aria-label={primaryTitle}
-          disabled={primaryDisabled}
-          onClick={runPrimary}
-        >
-          <Icon name="play" />
+        <ToolButton className="titlebar-open-logs" variant="primary" title="Open log files (⌘O)" onClick={() => void openLogFiles()}>
+          <Icon name="docs" /> Open logs
         </ToolButton>
-        <ToolButton
-          iconOnly
-          variant="danger"
-          title="Stop"
-          aria-label="Stop"
-          disabled={stopDisabled}
-          onClick={runStop}
-        >
-          <Icon name="stop" />
-        </ToolButton>
+        {/* only reachable global stop: per-source Stop lives in its own tab's toolbar */}
+        {liveCount > 0 && (
+          <ToolButton
+            iconOnly
+            variant="danger"
+            title={`Stop all ${liveCount} live source${liveCount === 1 ? "" : "s"} (⌘.)`}
+            aria-label="Stop all live sources"
+            onClick={stopAll}
+          >
+            <Icon name="stop" />
+          </ToolButton>
+        )}
         <ToolButton iconOnly title="New source (⌘N)" aria-label="New source" onClick={() => editSource(null)}>
           <Icon name="plus" />
         </ToolButton>

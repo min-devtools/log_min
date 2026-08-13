@@ -1,6 +1,5 @@
 import { memo, useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
 import { Titlebar as TitlebarImpl } from "./components/Titlebar";
 import { Sidebar as SidebarImpl } from "./components/Sidebar";
 import { TabsBar as TabsBarImpl } from "./components/TabsBar";
@@ -67,7 +66,7 @@ export default function App() {
   const compact = useApp((s) => s.compact);
   const leftCollapsed = useApp((s) => s.leftCollapsed);
   const rightCollapsed = useApp((s) => s.rightCollapsed);
-  const { toggleLeft, toggleRight, setCommandOpen, editSource, openTransientFiles } = useApp.getState();
+  const { toggleLeft, toggleRight, setCommandOpen, editSource, openTransientFiles, openLogFiles } = useApp.getState();
 
   const inspectorOk = useApp((s) => inspectorAvailable(s));
   const uiFont = useApp((s) => s.uiFont);
@@ -127,16 +126,15 @@ export default function App() {
       }
       if (mod && key === "o") {
         e.preventDefault();
-        void (async () => {
-          const picked = await open({ multiple: true, title: "Open log file(s)" });
-          if (!picked) return;
-          const paths = Array.isArray(picked) ? picked : [picked];
-          openTransientFiles(paths);
-        })();
+        void openLogFiles();
       }
       if (mod && e.key === "Enter") {
         e.preventDefault();
         useApp.getState().runActive();
+      }
+      if (mod && e.key === ".") {
+        e.preventDefault();
+        useApp.getState().stopAll();
       }
       if (mod && key === "b") {
         e.preventDefault();
@@ -179,7 +177,7 @@ export default function App() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [setCommandOpen, editSource, toggleLeft, toggleRight]);
+  }, [setCommandOpen, editSource, openLogFiles, toggleLeft, toggleRight]);
 
   return (
     <div className="app-frame">

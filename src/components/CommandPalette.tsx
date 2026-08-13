@@ -56,7 +56,7 @@ export function CommandPalette() {
   );
   const {
     editSource, runActive, toggleLeft, toggleRight, openTab, toggleTheme, toggleCompact,
-    openSourceTab, startSource, stopSource, setCommandOpen, openCombinedTab, setTheme,
+    openSourceTab, startSource, stopSource, setCommandOpen, openCombinedTab, setTheme, openLogFiles, stopAll,
   } = useApp.getState();
 
   useEffect(() => {
@@ -70,8 +70,9 @@ export function CommandPalette() {
 
   const commands = useMemo<Command[]>(() => {
     const base: Command[] = [
+      { icon: "docs", label: "Open log files…", kbd: "⌘O", action: () => void openLogFiles() },
       { icon: "plus", label: "New source", kbd: "⌘N", action: () => editSource(null) },
-      { icon: "docs", label: "New file tail…", action: () => editSource(null, { kind: "file" }) },
+      { icon: "docs", label: "Create saved file tail…", action: () => editSource(null, { kind: "file" }) },
       { icon: "terminal", label: "New command…", action: () => editSource(null, { kind: "cmd" }) },
       {
         icon: "globe",
@@ -84,6 +85,7 @@ export function CommandPalette() {
         action: () => editSource(null, { kind: "cmd", command: "ssh user@host tail -F /var/log/app.log" }),
       },
       { icon: "play", label: "Start/restart active source", kbd: "⌘↵", action: () => runActive() },
+      { icon: "stop", label: "Stop all live sources", kbd: "⌘.", action: () => stopAll() },
       { icon: "panel-left", label: "Toggle left sidebar", kbd: "⌘B", action: () => toggleLeft() },
       { icon: "panel-right", label: "Toggle right panel", kbd: "⌘R", action: () => toggleRight() },
       { icon: "settings", label: "Open Settings", kbd: "⌘,", action: () => openTab("settings") },
@@ -182,7 +184,7 @@ export function CommandPalette() {
             className="palette"
             role="dialog"
             aria-modal="true"
-            aria-label="Command palette"
+            aria-label="Quick Open"
             initial={{ opacity: 0, y: -12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.98 }}
@@ -191,7 +193,7 @@ export function CommandPalette() {
             <input
               ref={inputRef}
               value={input}
-              placeholder="Run command, open source, start/stop..."
+              placeholder="Quick Open — files, sources, or actions…"
               onChange={(e) => {
                 setInput(e.target.value);
                 setCursor(0);

@@ -415,6 +415,12 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
     var(--window);
 }
 
+.titlebar-open-logs {
+  min-width: 104px;
+  justify-content: center;
+  font-weight: 620;
+}
+
 .welcome-shell {
   min-height: 100%;
   display: grid;
@@ -476,6 +482,24 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
 }
 
 .welcome-actions { display: flex; gap: 10px; align-items: center; margin-top: 20px; }
+
+.welcome-drop-note {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border: 1px dashed color-mix(in oklab, var(--blue), transparent 60%);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--blue), transparent 94%);
+  color: var(--text-3);
+  font: 0.8462rem/1.3 var(--font-mono);
+  text-align: left;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
 
 .welcome-launch {
   display: grid;
@@ -898,7 +922,8 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border-default);
   background: var(--surface-raised);
@@ -911,6 +936,7 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
   gap: 8px;
   min-width: 0;
   color: var(--text-secondary);
+  flex: 1 1 auto;
 }
 
 .log-toolbar-target {
@@ -933,8 +959,19 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
 .log-toolbar-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  flex: none;
+  /* labelled controls are ~550px wide: wrap to a second row instead of clipping
+     the primary Start/Stop actions in a narrow window */
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+
+.log-run-primary,
+.log-find {
+  min-width: max-content;
+  justify-content: center;
+  font-weight: 600;
 }
 
 .log-view-toggle {
@@ -947,6 +984,93 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
   color: var(--text-primary);
   border-color: color-mix(in oklab, var(--accent-secondary), transparent 60%);
   background: color-mix(in oklab, var(--accent-secondary), transparent 89%);
+}
+
+.log-view-toggle.lv-chip-err,
+.log-view-toggle.lv-chip-warn {
+  min-width: 50px;
+}
+
+.log-view-toggle.lv-chip-err.active { color: var(--status-danger); }
+.log-view-toggle.lv-chip-warn.active { color: var(--status-warning); }
+
+.log-tools-menu {
+  position: relative;
+  flex: none;
+}
+
+.log-tools-menu > summary {
+  list-style: none;
+  user-select: none;
+}
+
+.log-tools-menu > summary::-webkit-details-marker { display: none; }
+
+.log-tools-menu[open] > .log-tools-summary {
+  color: var(--text-primary);
+  border-color: color-mix(in oklab, var(--accent-secondary), transparent 58%);
+  background: color-mix(in oklab, var(--accent-secondary), transparent 90%);
+}
+
+.log-tools-popover {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: calc(var(--z-menu) + 2);
+  width: 258px;
+  display: grid;
+  gap: 3px;
+  padding: 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  background: color-mix(in oklab, var(--pane), var(--window) 12%);
+  box-shadow: 0 18px 46px color-mix(in oklab, var(--surface-app), transparent 38%);
+}
+
+.log-menu-item {
+  min-height: 34px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: 0.9231rem/1.2 var(--font-body);
+  text-align: left;
+}
+
+.log-menu-item:hover { background: var(--pane-3); color: var(--text); }
+.log-menu-item.active { color: var(--blue); }
+
+.log-menu-item kbd {
+  color: var(--text-3);
+  font: 0.7692rem/1 var(--font-mono);
+}
+
+.log-menu-retention {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  color: var(--text-2);
+  font-size: 0.9231rem;
+}
+
+.log-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--line);
+}
+
+.log-tools-summary:focus-visible,
+.log-menu-item:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .log-copy-selection {
@@ -1034,6 +1158,34 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
      second correction for the same resize and the two fight — visible as jitter */
   overflow-anchor: none;
 }
+
+.log-empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 32px;
+}
+
+.log-empty-state > svg { color: var(--text-muted); }
+
+.log-empty-state > strong {
+  color: var(--text-primary);
+  font-size: 1.0769rem;
+  font-weight: 620;
+}
+
+.log-empty-state > span {
+  max-width: 460px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.log-empty-action { margin-top: 5px; min-width: 112px; justify-content: center; }
 
 .log-spacer {
   position: relative;
@@ -2166,6 +2318,10 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
 .combined-chip .conn-dot { background: var(--conn); }
 .combined-chip.muted { opacity: 0.45; }
 .combined-chip.muted .conn-dot { background: var(--text-muted); }
+
+@media (max-width: 1180px) {
+  .titlebar-open-logs { min-width: 92px; padding-inline: 9px; }
+}
 
 /* receive-time gutter (LogView + combined, toggleable) */
 .log-time {

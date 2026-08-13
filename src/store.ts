@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { dockTabNext, INITIAL_DOCK_TAB, type DockTabEvent, type DockTabState } from "./lib/dockTab";
 import { isThemeId, themeBase } from "./lib/themes";
 import { clampFontSize, DEFAULT_FONT_SIZE } from "./lib/fontScale";
@@ -21,6 +22,7 @@ const TAB_META: Record<TabKind, { title: string; icon: TabDef["icon"]; iconClass
 };
 
 const sourceTabId = (sourceId: string) => `src-${sourceId}`;
+const withoutPassiveWelcome = (tabs: TabDef[]) => tabs.filter((tab) => tab.kind !== "welcome");
 
 export const newSourceId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -36,9 +38,10 @@ function loadSession(): { tabs: TabDef[]; activeTabId: string } | null {
     const s = JSON.parse(raw);
     if (!Array.isArray(s.tabs) || s.tabs.length === 0) return null;
     // error-trace tabs and transient source tabs are not restored after a relaunch
-    const tabs: TabDef[] = s.tabs.filter(
-      (t: TabDef) => TAB_META[t.kind] && t.kind !== "error-trace" && !t.transient,
+    let tabs: TabDef[] = s.tabs.filter(
+      (t: TabDef) => TAB_META[t.kind] && t.kind !== "error-trace" && t.kind !== "source-edit" && !t.transient,
     );
+    if (tabs.some((tab) => tab.kind !== "welcome")) tabs = withoutPassiveWelcome(tabs);
     if (!tabs.length) return null;
     return {
       tabs,
@@ -144,6 +147,8 @@ interface AppState {
   openErrorTab: (sourceId: string, fingerprint: string, message: string) => void;
   /** open file(s) as transient sources without persisting them */
   openTransientFiles: (paths: string[]) => void;
+  /** choose local log files and open them immediately as temporary tails */
+  openLogFiles: () => Promise<void>;
   closeTab: (id: string) => void;
   activateTab: (id: string) => void;
   reorderTab: (id: string, beforeId: string | null) => void;
@@ -159,9 +164,13 @@ interface AppState {
   setEditorFont: (font: string) => void;
   toggleLeft: () => void;
   toggleRight: () => void;
+  /** reveal the contextual inspector for an explicit inspect/JSON action */
+  openInspector: () => void;
   setCommandOpen: (open: boolean) => void;
   /** ⌘↵ / titlebar play — start (or restart, for cmd sources) the active tab's source */
   runActive: () => void;
+  /** ⌘. / titlebar — stop every live source, from any tab */
+  stopAll: () => void;
   jumpToLine: (sourceId: string, seq: number) => void;
   /** focus + flash a line inside a collection's combined view (dock "Jump") */
   jumpToCombinedLine: (collectionId: string, sourceId: string, seq: number) => void;
@@ -208,7 +217,7 @@ export const useApp = create<AppState>((set, get) => ({
   uiFont: localStorage.getItem("log:ui-font") ?? "",
   editorFont: localStorage.getItem("log:editor-font") ?? "",
   leftCollapsed: false,
-  rightCollapsed: false,
+  rightCollapsed: localStorage.getItem("log:right-panel") !== "open",
   commandOpen: false,
   jumpTarget: null,
   inspectLine: null,
@@ -428,10 +437,11 @@ export const useApp = create<AppState>((set, get) => ({
 
   openTab: (kind) => {
     const s = get();
-    const existing = s.tabs.find((t) => t.kind === kind);
-    if (existing) return set({ activeTabId: existing.id });
+    const tabs = kind === "welcome" ? s.tabs : withoutPassiveWelcome(s.tabs);
+    const existing = tabs.find((t) => t.kind === kind);
+    if (existing) return set({ tabs, activeTabId: existing.id });
     set({
-      tabs: [...s.tabs, { id: kind, kind, ...TAB_META[kind] }],
+      tabs: [...tabs, { id: kind, kind, ...TAB_META[kind] }],
       activeTabId: kind,
     });
   },
@@ -439,11 +449,12 @@ export const useApp = create<AppState>((set, get) => ({
   openErrorTab: (sourceId, fingerprint, message) => {
     const s = get();
     const id = `err-${sourceId}-${fingerprint}`;
-    if (s.tabs.some((t) => t.id === id)) return set({ activeTabId: id });
+    const tabs = withoutPassiveWelcome(s.tabs);
+    if (tabs.some((t) => t.id === id)) return set({ tabs, activeTabId: id });
     const title = message.length > 32 ? `${message.slice(0, 32)}…` : message;
     set({
       tabs: [
-        ...s.tabs,
+        ...tabs,
         { id, kind: "error-trace", title, icon: "zap", iconClass: "soft-orange", sourceId, fingerprint },
       ],
       activeTabId: id,
@@ -460,15 +471,22 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
+  openLogFiles: async () => {
+    const picked = await pickFiles({ multiple: true, title: "Open log file(s)" });
+    if (!picked) return;
+    get().openTransientFiles(Array.isArray(picked) ? picked : [picked]);
+  },
+
   openSourceTab: (sourceId) => {
     const s = get();
     const id = sourceTabId(sourceId);
-    if (s.tabs.some((t) => t.id === id)) return set({ activeTabId: id });
+    const tabs = withoutPassiveWelcome(s.tabs);
+    if (tabs.some((t) => t.id === id)) return set({ tabs, activeTabId: id });
     const def = s.sources.find((x) => x.id === sourceId);
     if (!def) return;
     set({
       tabs: [
-        ...s.tabs,
+        ...tabs,
         {
           id,
           kind: "source",
@@ -486,12 +504,13 @@ export const useApp = create<AppState>((set, get) => ({
   openCombinedTab: (collectionId) => {
     const s = get();
     const id = `comb-${collectionId}`;
-    if (s.tabs.some((t) => t.id === id)) return set({ activeTabId: id });
+    const tabs = withoutPassiveWelcome(s.tabs);
+    if (tabs.some((t) => t.id === id)) return set({ tabs, activeTabId: id });
     const col = s.collections.find((c) => c.id === collectionId);
     if (!col) return;
     set({
       tabs: [
-        ...s.tabs,
+        ...tabs,
         { id, kind: "combined", title: col.name, icon: "rows", iconClass: "soft-blue", collectionId },
       ],
       activeTabId: id,
@@ -552,7 +571,12 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
 
-  activateTab: (id) => set({ activeTabId: id }),
+  activateTab: (id) =>
+    set((s) => ({
+      // only rebuild the array when a Welcome tab is actually there to drop
+      tabs: id !== "welcome" && s.tabs.some((t) => t.kind === "welcome") ? withoutPassiveWelcome(s.tabs) : s.tabs,
+      activeTabId: id,
+    })),
 
   reorderTab: (id, beforeId) =>
     set((s) => {
@@ -616,7 +640,16 @@ export const useApp = create<AppState>((set, get) => ({
     set({ editorFont: font });
   },
   toggleLeft: () => set((s) => ({ leftCollapsed: !s.leftCollapsed })),
-  toggleRight: () => set((s) => ({ rightCollapsed: !s.rightCollapsed })),
+  toggleRight: () =>
+    set((s) => {
+      const rightCollapsed = !s.rightCollapsed;
+      localStorage.setItem("log:right-panel", rightCollapsed ? "closed" : "open");
+      return { rightCollapsed };
+    }),
+  openInspector: () => {
+    localStorage.setItem("log:right-panel", "open");
+    set({ rightCollapsed: false });
+  },
   setCommandOpen: (open) => set({ commandOpen: open }),
   runActive: () => {
     const s = get();
@@ -630,6 +663,10 @@ export const useApp = create<AppState>((set, get) => ({
     const def = s.sources.find((x) => x.id === tab.sourceId);
     const live = runtimeOf(s, tab.sourceId).status === "live";
     if (def?.kind === "cmd" || !live) void s.startSource(tab.sourceId);
+  },
+  stopAll: () => {
+    const s = get();
+    s.sources.filter((x) => runtimeOf(s, x.id).status === "live").forEach((x) => void s.stopSource(x.id));
   },
   jumpToLine: (sourceId, seq) =>
     set((s) => {
