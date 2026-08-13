@@ -36,6 +36,14 @@ describe("Ring.setCap", () => {
     ring.setCap(0); // falsy → default
     expect(ring.capacity).toBe(100_000);
   });
+
+  it("keeps every line when retention is unlimited", () => {
+    const ring = new Ring();
+    ring.setCap(Infinity);
+    ring.push([line("x".repeat(64 * 1024 * 1024))]);
+    expect(ring.capacity).toBe(Infinity);
+    expect(ring.length).toBe(1);
+  });
 });
 
 describe("Ring.search", () => {

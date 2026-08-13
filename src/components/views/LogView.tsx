@@ -26,11 +26,13 @@ import type { LogLevel, LogLine } from "../../lib/types";
 
 /** 5000 → "5k"; non-round values stay plain numbers */
 function fmtCapValue(n: number): string {
+  if (n === Infinity) return "Unlimited";
   return n % 1000 === 0 ? `${n / 1000}k` : String(n);
 }
 
-/** "5k" | "5K" | "5000" → 5000; anything unparsable → null */
+/** "Unlimited" | "5k" | "5K" | "5000" → cap; anything unparsable → null */
 function parseCap(text: string): number | null {
+  if (/^\s*unlimited\s*$/i.test(text)) return Infinity;
   const m = /^\s*(\d+(?:\.\d+)?)\s*k?\s*$/i.exec(text);
   if (!m) return null;
   const n = /k\s*$/i.test(text) ? Number(m[1]) * 1000 : Number(m[1]);
@@ -79,7 +81,7 @@ export function LogView({ sourceId, active }: Props) {
   // per-source retained-line budget — applied to the ring on mount, persisted on commit
   useEffect(() => {
     const stored = parseCap(localStorage.getItem(`log:cap:${sourceId}`) ?? "");
-    if (stored) ring.setCap(stored);
+    if (stored !== null) ring.setCap(stored);
     setCapValue(fmtCapValue(ring.capacity));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceId]);
@@ -143,9 +145,9 @@ export function LogView({ sourceId, active }: Props) {
   const commitCap = useCallback(
     (text: string) => {
       const parsed = parseCap(text);
-      if (parsed) {
+      if (parsed !== null) {
         ring.setCap(parsed);
-        localStorage.setItem(`log:cap:${sourceId}`, String(ring.capacity));
+        localStorage.setItem(`log:cap:${sourceId}`, ring.capacity === Infinity ? "unlimited" : String(ring.capacity));
         useApp.getState().onBatch(sourceId, 0, 0, 0); // repaint the (possibly evicted) window
       }
       setCapValue(fmtCapValue(ring.capacity));
@@ -418,7 +420,7 @@ export function LogView({ sourceId, active }: Props) {
           >
             <Icon name="search" />
           </ToolButton>
-          <div className="log-cap" title="Lines kept in the buffer (100–100k). Type a number or pick a preset; 5k = 5000.">
+          <div className="log-cap" title="Lines kept in the buffer. Unlimited has no line or memory limit.">
             <Combobox
               value={capValue}
               freeText
@@ -428,6 +430,7 @@ export function LogView({ sourceId, active }: Props) {
                 { value: "10k", hint: "10 000 lines" },
                 { value: "50k", hint: "50 000 lines" },
                 { value: "100k", hint: "100 000 lines" },
+                { value: "Unlimited", hint: "No retention limit" },
               ]}
               onChange={commitCap}
             />
