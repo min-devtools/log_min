@@ -9,7 +9,8 @@ export async function initPersistence(): Promise<void> {
     store = await load("log.json", { autoSave: true, defaults: {} });
     const sources = (await store.get<SourceDef[]>("sources")) ?? [];
     const collections = (await store.get<CollectionDef[]>("collections")) ?? [];
-    useApp.setState({ sources, collections });
+    const folders = (await store.get<string[]>("folders")) ?? [];
+    useApp.setState({ sources, collections, folders });
     // sources are restored but never auto-started — the app must not spawn
     // processes on launch; each tab shows ▶ instead
   } catch (err) {
@@ -20,6 +21,7 @@ export async function initPersistence(): Promise<void> {
   useApp.subscribe((s) => {
     if (store && s.sources !== prev.sources) void store.set("sources", s.sources.filter((x) => !x.transient));
     if (store && s.collections !== prev.collections) void store.set("collections", s.collections);
+    if (store && s.folders !== prev.folders) void store.set("folders", s.folders);
     // session restore: open tabs (log lines are not persisted)
     if (s.tabs !== prev.tabs || s.activeTabId !== prev.activeTabId) {
       localStorage.setItem(

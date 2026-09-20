@@ -25,7 +25,7 @@ export function useLogSearch<A>(model: LogModel<A>, { active, version, jumpTo }:
 
   const runSearch = useCallback(
     (q: string) => {
-      const found = model.search(q.trim(), { caseSensitive, regex: regexMode });
+      const found = model.search(q, { caseSensitive, regex: regexMode });
       setMatches(found);
       setMatchIdx(0);
       if (found.length) jumpTo(found[0]);
@@ -53,17 +53,27 @@ export function useLogSearch<A>(model: LogModel<A>, { active, version, jumpTo }:
     setMatchIdx((i) => Math.min(i, Math.max(0, next.length - 1)));
   }, [version, matches, model]);
 
-  // debounce re-search while typing; filter mode owns the view instead
+  // Query changes jump once. Stream updates refresh counts without resetting navigation.
+  const latestSearch = useRef({ version, query, caseSensitive, regexMode, matchIdx, matches });
+  latestSearch.current = { version, query, caseSensitive, regexMode, matchIdx, matches };
   useEffect(() => {
-    if (!searchOpen) return;
-    if (filterMode) {
-      setMatches([]);
-      return;
-    }
-    const t = window.setTimeout(() => runSearch(query), 150);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, searchOpen, caseSensitive, regexMode, filterMode]);
+    if (!searchOpen || !active) return;
+    if (filterMode) { setMatches([]); return; }
+    let seen = version;
+    const timer = window.setTimeout(() => runSearch(query), 150);
+    const refresh = window.setInterval(() => {
+      const current = latestSearch.current;
+      if (current.version === seen) return;
+      seen = current.version;
+      const found = model.search(current.query, { caseSensitive: current.caseSensitive, regex: current.regexMode });
+      const selected = current.matches[current.matchIdx];
+      const index = selected === undefined ? -1 : found.findIndex(a => model.key(a) === model.key(selected));
+      setMatches(found);
+      setMatchIdx(Math.max(0, index));
+      if (selected === undefined && found.length) jumpTo(found[0]);
+    }, 500);
+    return () => { window.clearTimeout(timer); window.clearInterval(refresh); };
+  }, [query, searchOpen, active, caseSensitive, regexMode, filterMode, model, jumpTo]);
 
   const openSearch = useCallback(() => {
     setSearchOpen(true);
@@ -76,9 +86,9 @@ export function useLogSearch<A>(model: LogModel<A>, { active, version, jumpTo }:
     setMatchIdx(0);
   }, []);
 
-  const qRaw = searchOpen ? query.trim() : "";
+  const qRaw = searchOpen ? query : "";
   /** the query while filter mode is active — feeds the model's filter */
-  const filterQ = searchOpen && filterMode ? query.trim() : "";
+  const filterQ = searchOpen && filterMode ? query : "";
 
   // matching itself lives in LogRow (memoized); the caller only validates for the badge
   let regexInvalid = false;
@@ -117,7 +127,7 @@ export function useLogSearch<A>(model: LogModel<A>, { active, version, jumpTo }:
 }
 
 /** long-JSON collapse state + auto-expand of search matches, keyed by model.key */
-export function useJsonCollapse<A>(model: LogModel<A>, matches: A[]) {
+export function useJsonCollapse<A>(model: LogModel<A>, _matches: A[]) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
 
   const isCollapsed = (l: LogLine, addr: A) =>
@@ -136,25 +146,7 @@ export function useJsonCollapse<A>(model: LogModel<A>, matches: A[]) {
     [model],
   );
 
-  // auto-expand long JSON lines that are search matches so highlights are visible
-  useEffect(() => {
-    if (!matches.length) return;
-    setExpandedKeys((prev) => {
-      const next = new Set(prev);
-      let changed = false;
-      for (const addr of matches) {
-        const key = model.key(addr);
-        if (!next.has(key)) {
-          const line = model.lineOf(addr);
-          if (line && line.raw.length > COLLAPSE_LEN && isJsonLike(line.raw)) {
-            next.add(key);
-            changed = true;
-          }
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [matches, model]);
-
+  // Keep long records collapsed even when they match; expanding thousands of
+  // JSON hits defeats virtualization. Individual records remain expandable.
   return { isCollapsed, toggleExpand };
 }

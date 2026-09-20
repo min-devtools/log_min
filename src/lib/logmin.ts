@@ -1,3 +1,4 @@
+import { openLogTargets } from "./diskSearch";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { bufferFor } from "./ring";
@@ -112,7 +113,7 @@ export async function initLogEvents(): Promise<void> {
 export async function initOpenedFileEvents(): Promise<void> {
   const drain = async () => {
     const paths = await takeOpenedFiles();
-    if (paths.length) useApp.getState().openTransientFiles(paths);
+    if (paths.length) await openLogTargets(paths, useApp.getState().openTransientFiles, message => useApp.getState().showToast("Open logs", message, "err"));
   };
 
   await listen<void>("app:open-files-ready", () => {

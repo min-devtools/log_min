@@ -7,7 +7,7 @@ import { tokenizeLogLine, type TokenSpan } from "./logPresentation";
  * ANSI colors fill the gaps around them, the Syntax toggle kills both.
  */
 export function lineTokens(raw: string, ansi: TokenSpan[] | undefined, syntax: boolean): TokenSpan[] {
-  if (!syntax) return [];
+  if (!syntax || raw.length > 8_192) return [];
   const guessed = tokenizeLogLine(raw);
   if (!guessed.length) return ansi ?? [];
   if (!ansi?.length) return guessed;

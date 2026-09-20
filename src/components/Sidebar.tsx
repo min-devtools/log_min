@@ -1,3 +1,4 @@
+import { FolderTree } from "./FolderTree";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { motion, AnimatePresence } from "motion/react";
@@ -393,6 +394,8 @@ export function Sidebar() {
             </button>
           ))}
         </div>
+
+        <FolderTree />
 
         <div className="group">
           <div className="group-title"><span>Sources</span><span>{savedSourceCount ? String(savedSourceCount) : ""}</span></div>

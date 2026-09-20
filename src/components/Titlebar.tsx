@@ -1,3 +1,4 @@
+import { openDiskSearch } from "../lib/diskSearch";
 import { motion, AnimatePresence } from "motion/react";
 import { ToolButton } from "../ui/ToolButton";
 import { Badge } from "../ui/Badge";
@@ -39,6 +40,9 @@ export function Titlebar() {
       <div className="toolbar">
         <ToolButton className="titlebar-open-logs" variant="primary" title="Open log files (⌘O)" onClick={() => void openLogFiles()}>
           <Icon name="docs" /> Open logs
+        </ToolButton>
+        <ToolButton title="Search complete files and folders (⌘⇧F)" onClick={() => openDiskSearch()}>
+          <Icon name="search" /> Search folder
         </ToolButton>
         {/* only reachable global stop: per-source Stop lives in its own tab's toolbar */}
         {liveCount > 0 && (

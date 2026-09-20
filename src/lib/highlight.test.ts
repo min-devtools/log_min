@@ -60,3 +60,9 @@ describe("searchMarks", () => {
     expect(searchMarks("abc", "(", false, true)).toEqual([]);
   });
 });
+
+ it("does not tokenize oversized records while still finding their text", () => {
+   const raw = "id=42 ".repeat(3000) + "needle";
+   expect(lineTokens(raw, undefined, true)).toEqual([]);
+   expect(lineMatches(raw, "needle", false, false)).toBe(true);
+ });

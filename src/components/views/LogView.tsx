@@ -1,3 +1,4 @@
+import { openDiskSearch } from "../../lib/diskSearch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -71,7 +72,9 @@ export function LogView({ sourceId, active }: Props) {
   // the Errors dock owns ⌘F for its own in-tab search while it's the visible dock tab
   const dockTab = useApp((s) => s.dockTab.tab);
 
-  const [wrap, setWrap] = useState(() => localStorage.getItem(`log:wrap:${sourceId}`) !== "0");
+  const largeLog = ring.totalSeen >= 20_000;
+  const [wrapPreference, setWrap] = useState(() => localStorage.getItem(`log:wrap:${sourceId}`) !== "0");
+  const wrap = wrapPreference && !largeLog;
   const [syntax, setSyntax] = useState(() => localStorage.getItem(`log:syntax:${sourceId}`) !== "0");
   const [showTime, setShowTime] = useState(() => localStorage.getItem(`log:time:${sourceId}`) === "1");
   /** level quick-filter chips (Err / Warn); empty = all levels */
@@ -88,8 +91,8 @@ export function LogView({ sourceId, active }: Props) {
   }, [sourceId]);
 
   useEffect(() => {
-    localStorage.setItem(`log:wrap:${sourceId}`, wrap ? "1" : "0");
-  }, [sourceId, wrap]);
+    localStorage.setItem(`log:wrap:${sourceId}`, wrapPreference ? "1" : "0");
+  }, [sourceId, wrapPreference]);
   useEffect(() => {
     localStorage.setItem(`log:syntax:${sourceId}`, syntax ? "1" : "0");
   }, [sourceId, syntax]);
@@ -301,6 +304,11 @@ export function LogView({ sourceId, active }: Props) {
         : search.query
           ? "0"
           : "";
+  /** evicted lines are invisible to ⌘F — say so next to the count, "Search full file" covers them */
+  const evictedHint =
+    search.query && !filtered && ring.totalSeen > ring.length
+      ? ` · last ${fmtInt(ring.length)} of ${fmtInt(ring.totalSeen)} lines in buffer`
+      : "";
 
   const renderRow = (line: LogLine, idx: number, start: number, measure?: (n: HTMLDivElement | null) => void) => (
     <LogRow
@@ -311,7 +319,7 @@ export function LogView({ sourceId, active }: Props) {
       wrap={!!measure}
       start={start}
       rowH={rowH}
-      syntax={syntax}
+      syntax={syntax && !largeLog}
       selected={!!picks?.has(String(line.seq))}
       current={currentMatchKey === String(line.seq)}
       flash={viewport.flashKey === String(line.seq)}
@@ -336,6 +344,7 @@ export function LogView({ sourceId, active }: Props) {
           <Icon name={sourceIcon(def)} size={14} />
           <span className="log-toolbar-target">{def.command ?? def.url ?? def.path}</span>
           {def.transient && <span className="log-transient-badge">Temporary</span>}
+          {largeLog && <span className="log-transient-badge" title="Syntax colors and wrapping paused for large logs">Large log · plain text</span>}
         </div>
         <div className="log-toolbar-actions">
           {def.transient && (
@@ -410,12 +419,13 @@ export function LogView({ sourceId, active }: Props) {
           >
             <Icon name="search" /> Find
           </ToolButton>
+          {def.kind === "file" && <ToolButton title="Search the complete file on disk, including lines outside this buffer" onClick={() => openDiskSearch(def.path)}><Icon name="search" /> Search full file</ToolButton>}
           <details className="log-tools-menu" {...toolsMenu}>
             <summary className="tool-btn log-tools-summary" aria-label="View and buffer settings">
               <Icon name="settings" /> View & buffer
             </summary>
             <div className="log-tools-popover">
-              <button type="button" className={`log-menu-item ${wrap ? "active" : ""}`} onClick={() => setWrap((value) => !value)}>
+              <button type="button" disabled={largeLog} className={`log-menu-item ${wrap ? "active" : ""}`} onClick={() => setWrap((value) => !value)}>
                 <Icon name="wrap-text" /> <span>Wrap long lines</span><kbd>{wrap ? "On" : "Off"}</kbd>
               </button>
               <button type="button" className={`log-menu-item ${showTime ? "active" : ""}`} onClick={() => setShowTime((value) => !value)}>
@@ -471,7 +481,7 @@ export function LogView({ sourceId, active }: Props) {
                   : "Find in buffer…"
             }
             invalid={regexInvalid}
-            countText={countText}
+            countText={countText + evictedHint}
             filterMode={search.filterMode}
             onToggleFilter={() => search.setFilterMode((v) => !v)}
             caseSensitive={caseSensitive}

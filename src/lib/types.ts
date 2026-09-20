@@ -125,7 +125,20 @@ export interface StatusPayload {
   startedAt?: number;
 }
 
-export type TabKind = "welcome" | "source" | "source-edit" | "settings" | "error-trace" | "combined";
+export type TabKind = "welcome" | "source" | "source-edit" | "settings" | "error-trace" | "combined" | "search" | "disk-file";
+
+/** a file on disk (or one ZIP member) shown read-only by the disk viewer */
+export interface DiskTarget {
+  path: string;
+  member: number | null;
+  memberName: string | null;
+  /** 1-based line to center on open */
+  line?: number;
+  /** find-bar query to pre-fill (from the Search tab) */
+  query?: string;
+  /** bumps on every open so a repeated jump to the same line still scrolls */
+  nonce?: number;
+}
 
 export interface TabDef {
   id: string;
@@ -141,4 +154,6 @@ export interface TabDef {
   fingerprint?: string;
   /** kind === "combined": the collection whose sources this tab interleaves */
   collectionId?: string;
+  /** kind === "disk-file" */
+  disk?: DiskTarget;
 }

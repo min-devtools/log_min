@@ -1,3 +1,5 @@
+mod disk_search;
+mod disk_view;
 mod editor;
 mod sources;
 
@@ -204,11 +206,68 @@ async fn docker_ps() -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+#[tauri::command]
+async fn log_path_kind(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || disk_search::path_kind(&path).map(str::to_owned)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn search_disk(
+    state: State<'_, disk_search::SearchState>,
+    request: disk_search::SearchRequest,
+) -> Result<disk_search::SearchResult, String> {
+    let state = state.inner().clone();
+    state
+        .0
+        .fetch_max(request.generation, std::sync::atomic::Ordering::Relaxed);
+    tauri::async_runtime::spawn_blocking(move || disk_search::search(&request, &state))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn disk_list_dir(path: String) -> Result<Vec<disk_view::Entry>, String> {
+    tauri::async_runtime::spawn_blocking(move || disk_view::list_dir(&path)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn disk_list_zip(path: String) -> Result<Vec<disk_view::Member>, String> {
+    tauri::async_runtime::spawn_blocking(move || disk_view::list_zip(&path)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn disk_open(
+    state: State<'_, std::sync::Arc<disk_view::ViewState>>,
+    path: String,
+    member: Option<usize>,
+) -> Result<disk_view::Opened, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || disk_view::open(&state, &path, member)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn disk_read(
+    state: State<'_, std::sync::Arc<disk_view::ViewState>>,
+    id: u64,
+    from: u64,
+    count: u64,
+) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || disk_view::read(&state, id, from, count)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn disk_close(state: State<'_, std::sync::Arc<disk_view::ViewState>>, id: u64) {
+    disk_view::close(&state, id);
+}
+#[tauri::command]
+fn cancel_disk_search(state: State<'_, disk_search::SearchState>, generation: u64) {
+    state
+        .0
+        .fetch_max(generation, std::sync::atomic::Ordering::Relaxed);
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(SourceManager::default())
         .manage(OpenedFiles::default())
+        .manage(disk_search::SearchState::default())
+        .manage(std::sync::Arc::new(disk_view::ViewState::default()))
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -222,7 +281,15 @@ pub fn run() {
             editor_open,
             save_text,
             docker_ps,
-            take_opened_files
+            take_opened_files,
+            log_path_kind,
+            search_disk,
+            cancel_disk_search,
+            disk_list_dir,
+            disk_list_zip,
+            disk_open,
+            disk_read,
+            disk_close
         ])
         .setup(|app| {
             // Open-With on Windows/Linux arrives as argv before the webview

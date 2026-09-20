@@ -49,5 +49,5 @@ test("the app listens to typed native webview file-drop events", async () => {
   const app = await readFile(new URL("../App.tsx", import.meta.url), "utf8");
   assert.match(app, /getCurrentWebview\(\)\.onDragDropEvent/);
   assert.match(app, /payload\.type === "drop"/);
-  assert.match(app, /openTransientFiles\(payload\.paths\)/);
+  assert.match(app, /openLogTargets\(payload\.paths, openTransientFiles/);
 });

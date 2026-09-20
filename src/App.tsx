@@ -1,3 +1,4 @@
+import { openDiskSearch, openLogTargets } from "./lib/diskSearch";
 import { memo, useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Titlebar as TitlebarImpl } from "./components/Titlebar";
@@ -15,6 +16,8 @@ import { ErrorTraceView as ErrorTraceViewImpl } from "./components/views/ErrorTr
 import { SourceEditView as SourceEditViewImpl } from "./components/views/SourceEditView";
 import { SettingsView as SettingsViewImpl } from "./components/views/SettingsView";
 import { CombinedView as CombinedViewImpl } from "./components/views/CombinedView";
+import { SearchView as SearchViewImpl } from "./components/views/SearchView";
+import { DiskFileView as DiskFileViewImpl } from "./components/views/DiskFileView";
 
 // App re-renders on shell state (dock collapse, theme, tab switches). Without memo
 // that re-render cascades into every panel — including motion components whose
@@ -35,6 +38,8 @@ const ErrorTraceView = memo(ErrorTraceViewImpl);
 const SourceEditView = memo(SourceEditViewImpl);
 const SettingsView = memo(SettingsViewImpl);
 const CombinedView = memo(CombinedViewImpl);
+const SearchView = memo(SearchViewImpl);
+const DiskFileView = memo(DiskFileViewImpl);
 import { inspectorAvailable, useApp } from "./store";
 import { themeBase } from "./lib/themes";
 import { applyPalette, readBuiltinPalette } from "./lib/themeContract";
@@ -50,6 +55,8 @@ function renderView(tab: TabDef, active: boolean) {
     case "source-edit": return <SourceEditView key={tab.id} active={active} />;
     case "settings": return <SettingsView key={tab.id} active={active} />;
     case "combined": return <CombinedView key={tab.id} tabId={tab.id} collectionId={tab.collectionId!} active={active} />;
+    case "search": return <SearchView key={tab.id} active={active} />;
+    case "disk-file": return <DiskFileView key={tab.id} tab={tab} active={active} />;
   }
 }
 
@@ -105,7 +112,7 @@ export default function App() {
   // open dropped files as transient sources
   useEffect(() => {
     const listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === "drop" && payload.paths.length) openTransientFiles(payload.paths);
+      if (payload.type === "drop" && payload.paths.length) void openLogTargets(payload.paths, openTransientFiles, message => useApp.getState().showToast("Open logs", message, "err"));
     });
     return () => { void listener.then((unlisten) => unlisten()); };
   }, [openTransientFiles]);
@@ -116,6 +123,10 @@ export default function App() {
       if (globalShortcutsBlocked()) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+      if (mod && e.shiftKey && key === "f") {
+        e.preventDefault();
+        openDiskSearch();
+      }
       if (mod && key === "k") {
         e.preventDefault();
         setCommandOpen(true);

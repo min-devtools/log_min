@@ -1,3 +1,4 @@
+import { openLogTargets } from "./lib/diskSearch";
 import { create } from "zustand";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { dockTabNext, INITIAL_DOCK_TAB, type DockTabEvent, type DockTabState } from "./lib/dockTab";
@@ -10,7 +11,7 @@ import { dropInsightIndex } from "./lib/insight";
 import { purgeSource } from "./lib/merged";
 import * as api from "./lib/logmin";
 import { sourceIcon } from "./lib/types";
-import type { CollectionDef, SelectedLine, SourceDef, SourceRuntime, StatusPayload, TabDef, TabKind } from "./lib/types";
+import type { CollectionDef, DiskTarget, SelectedLine, SourceDef, SourceRuntime, StatusPayload, TabDef, TabKind } from "./lib/types";
 
 const TAB_META: Record<TabKind, { title: string; icon: TabDef["icon"]; iconClass: string }> = {
   welcome: { title: "Welcome", icon: "sparkles", iconClass: "soft-blue" },
@@ -19,6 +20,8 @@ const TAB_META: Record<TabKind, { title: string; icon: TabDef["icon"]; iconClass
   settings: { title: "Settings", icon: "settings", iconClass: "soft-orange" },
   "error-trace": { title: "Error", icon: "zap", iconClass: "soft-orange" },
   combined: { title: "Combined", icon: "rows", iconClass: "soft-blue" },
+  search: { title: "Search", icon: "search", iconClass: "soft-blue" },
+  "disk-file": { title: "File", icon: "docs", iconClass: "soft-blue" },
 };
 
 const sourceTabId = (sourceId: string) => `src-${sourceId}`;
@@ -37,9 +40,9 @@ function loadSession(): { tabs: TabDef[]; activeTabId: string } | null {
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (!Array.isArray(s.tabs) || s.tabs.length === 0) return null;
-    // error-trace tabs and transient source tabs are not restored after a relaunch
+    // error-trace, search and transient source tabs are not restored after a relaunch
     let tabs: TabDef[] = s.tabs.filter(
-      (t: TabDef) => TAB_META[t.kind] && t.kind !== "error-trace" && t.kind !== "source-edit" && !t.transient,
+      (t: TabDef) => TAB_META[t.kind] && t.kind !== "error-trace" && t.kind !== "source-edit" && t.kind !== "search" && t.kind !== "disk-file" && !t.transient,
     );
     if (tabs.some((tab) => tab.kind !== "welcome")) tabs = withoutPassiveWelcome(tabs);
     if (!tabs.length) return null;
@@ -86,6 +89,8 @@ interface AppState {
 
   tabs: TabDef[];
   activeTabId: string;
+  /** folders opened in the sidebar tree (absolute paths, persisted) */
+  folders: string[];
 
   theme: string;
   compact: boolean;
@@ -140,6 +145,10 @@ interface AppState {
 
   // tabs
   openTab: (kind: TabKind) => void;
+  addFolder: (path: string) => void;
+  removeFolder: (path: string) => void;
+  /** open (or focus) the read-only disk viewer for a file or ZIP member */
+  openDiskFile: (target: DiskTarget) => void;
   openSourceTab: (sourceId: string) => void;
   /** open (or focus) the combined docker-compose-style view for a collection */
   openCombinedTab: (collectionId: string) => void;
@@ -219,6 +228,7 @@ export const useApp = create<AppState>((set, get) => ({
   leftCollapsed: false,
   rightCollapsed: localStorage.getItem("log:right-panel") !== "open",
   commandOpen: false,
+  folders: [],
   jumpTarget: null,
   inspectLine: null,
   dockTab: INITIAL_DOCK_TAB,
@@ -446,6 +456,24 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
 
+  addFolder: (path) => {
+    const s = get();
+    if (!s.folders.includes(path)) set({ folders: [...s.folders, path] });
+  },
+  removeFolder: (path) => set({ folders: get().folders.filter((f) => f !== path) }),
+
+  openDiskFile: (target) => {
+    const s = get();
+    const id = `disk:${target.path}#${target.member ?? ""}`;
+    const disk: DiskTarget = { ...target, nonce: Date.now() };
+    const tabs = withoutPassiveWelcome(s.tabs);
+    if (tabs.some((t) => t.id === id)) {
+      return set({ tabs: tabs.map((t) => (t.id === id ? { ...t, disk } : t)), activeTabId: id });
+    }
+    const title = baseName(target.memberName ?? target.path);
+    set({ tabs: [...tabs, { id, kind: "disk-file", ...TAB_META["disk-file"], title, disk }], activeTabId: id });
+  },
+
   openErrorTab: (sourceId, fingerprint, message) => {
     const s = get();
     const id = `err-${sourceId}-${fingerprint}`;
@@ -474,7 +502,7 @@ export const useApp = create<AppState>((set, get) => ({
   openLogFiles: async () => {
     const picked = await pickFiles({ multiple: true, title: "Open log file(s)" });
     if (!picked) return;
-    get().openTransientFiles(Array.isArray(picked) ? picked : [picked]);
+    await openLogTargets(Array.isArray(picked) ? picked : [picked], get().openTransientFiles, message => get().showToast("Open logs", message, "err"));
   },
 
   openSourceTab: (sourceId) => {

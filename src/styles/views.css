@@ -2354,3 +2354,47 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
 /* origin row in the combined dock's Inspect panel */
 .inspect-origin { display: inline-flex; align-items: center; gap: 5px; }
 .inspect-origin .conn-dot { background: currentColor; box-shadow: none; }
+
+/* Search tab — Zed-style project search: query head, then per-file result blocks with inline context */
+.content.search-view.active { display: flex; flex-direction: column; min-height: 0; background: var(--window); }
+.search-head { flex: none; display: grid; gap: 6px; padding: 10px 12px 8px; border-bottom: 1px solid var(--border-default); background: var(--surface-panel); }
+.search-field { display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 10px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--surface-editor); color: var(--text-muted); }
+.search-field:focus-within { border-color: color-mix(in oklab, var(--accent-secondary), transparent 40%); }
+.search-field input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--text-primary); font-family: var(--font-mono); font-size: 0.8462rem; padding: 4px 0; }
+.search-status, .search-error, .search-warnings { font-size: 0.7692rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.search-status { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.search-status > span { flex: 1; }
+.search-scope .log-tools-popover { left: 0; right: auto; }
+.search-scope > summary, .search-scope .log-tools-menu > summary { list-style: none; }
+.search-scope-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 0.7692rem; color: var(--text-muted); }
+.search-error { color: var(--status-danger); }
+.search-warnings { max-height: 96px; overflow: auto; }
+.search-warnings summary { cursor: pointer; }
+.search-results { flex: 1; min-height: 0; overflow: auto; font-family: var(--font-mono); font-size: 0.8462rem; }
+.search-empty { padding: 24px 16px; color: var(--text-muted); }
+.search-file > header { cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--surface-panel); border-top: 1px solid var(--border-default); border-bottom: 1px solid var(--border-default); color: var(--text-primary); font-size: 0.7692rem; }
+.search-file-path { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-file-member { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-file-count { margin-left: auto; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.search-line { display: flex; align-items: flex-start; gap: 12px; padding: 1px 12px; line-height: 1.6; }
+.search-line { cursor: pointer; }
+.search-line:hover { background: color-mix(in oklab, var(--accent-secondary), transparent 90%); }
+.search-line.hit { background: color-mix(in oklab, var(--accent-secondary), transparent 94%); }
+.search-ln { flex: none; width: 7ch; text-align: right; color: var(--text-muted); user-select: none; font-variant-numeric: tabular-nums; }
+.search-line.hit .search-ln { color: var(--text-primary); }
+.search-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.search-line mark { background: color-mix(in oklab, var(--accent-secondary), transparent 55%); color: var(--text-primary); border-radius: 2px; }
+.search-gap { padding: 0 12px 0 calc(24px + 7ch); color: var(--text-muted); user-select: none; line-height: 1.6; }
+
+/* Sidebar folder tree — Zed-style project panel */
+.tree-row { cursor: pointer; }
+.tree-row > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-actions { display: flex; align-items: center; gap: 2px; }
+.tree-action { display: inline-flex; padding: 2px; border: 0; background: none; color: var(--text-muted); border-radius: 4px; opacity: 0; cursor: pointer; }
+.tree-row:hover .tree-action, .tree-row:focus-within .tree-action { opacity: 1; }
+.tree-action:hover { color: var(--text-primary); background: var(--pane-2); }
+.tree-size { font-size: 0.7em; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tree-note { padding: 2px 10px 6px; font-size: 0.7692rem; color: var(--text-muted); }
+
+/* Disk viewer: rows whose page has not landed yet keep their slot */
+.disk-pending { opacity: 0; }

@@ -35,7 +35,7 @@ test("frontend drains queued files only after persistence is ready", async () =>
   const main = await readFile(new URL("src/main.tsx", root), "utf8");
   assert.match(logmin, /initOpenedFileEvents/);
   assert.match(logmin, /invoke<string\[\]>\("take_opened_files"\)/);
-  assert.match(logmin, /openTransientFiles\(paths\)/);
+  assert.match(logmin, /openLogTargets\(paths, useApp\.getState\(\)\.openTransientFiles/);
   assert.match(main, /await initPersistence\(\)/);
   assert.match(main, /initOpenedFileEvents\(\)/);
 });
