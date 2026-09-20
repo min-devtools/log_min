@@ -20,7 +20,7 @@ export function Inspector() {
   const activeTab = useApp((state) => state.tabs.find((tab) => tab.id === state.activeTabId));
   // error-trace tabs belong to a source too — keep the dock (JSON / Inspect / Errors) alive there
   const sourceId =
-    activeTab?.kind === "source" || activeTab?.kind === "error-trace" ? activeTab.sourceId : undefined;
+    activeTab?.kind === "disk-file" ? activeTab.id : activeTab?.kind === "source" || activeTab?.kind === "error-trace" ? activeTab.sourceId : undefined;
   const collectionId = activeTab?.kind === "combined" ? activeTab.collectionId : undefined;
   const combined = collectionId !== undefined;
   const members = useApp(
@@ -31,7 +31,8 @@ export function Inspector() {
     ),
   );
   const sources = useApp((state) => state.sources);
-  const source = sources.find((item) => item.id === sourceId);
+  const diskTab = useApp(state => state.tabs.find(t => t.kind === "disk-file" && t.id === sourceId));
+  const source = sources.find((item) => item.id === sourceId) ?? (diskTab ? { id: diskTab.id, name: diskTab.title, kind: "file" as const, path: diskTab.disk!.path } : undefined);
   const errorVersion = useApp((state) =>
     sourceId
       ? state.errorVersions[sourceId] ?? 0

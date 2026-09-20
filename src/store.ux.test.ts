@@ -176,3 +176,16 @@ describe("log-first shell", () => {
     expect(stopSource.mock.calls.map(([id]) => id)).toEqual(["one", "three"]);
   });
 });
+
+it("keeps the inspector and line jumps attached to disk tabs", async () => {
+  useApp.setState({ tabs: [], activeTabId: "", sourceEditDirty: false });
+  useApp.getState().openDiskFile({path: "/logs/archive.zip", member: 2, memberName: "inner.log"});
+  const disk = useApp.getState().tabs[0];
+  const { inspectorAvailable } = await import("./store");
+  expect(inspectorAvailable(useApp.getState())).toBe(true);
+  useApp.getState().openErrorTab(disk.id, "test-error", "Error test");
+  useApp.getState().jumpToLine(disk.id, 123);
+  expect(useApp.getState().activeTabId).toBe(disk.id);
+  useApp.getState().closeTab(disk.id);
+  expect(useApp.getState().tabs.some(t => t.sourceId === disk.id)).toBe(false);
+});

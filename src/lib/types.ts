@@ -45,6 +45,7 @@ export type SourceStatus = "live" | "idle" | "error";
 
 /** volatile per-source runtime state (never persisted) */
 export interface SourceRuntime {
+  diskAnalysis?: import("./diskAnalysis").DiskAnalysisProgress;
   status: SourceStatus;
   pid?: number;
   exitCode?: number | null;

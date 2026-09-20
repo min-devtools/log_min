@@ -47,6 +47,7 @@ export function OverviewPanel({ sourceId, source, groups, onShowError }: {
   const now = Date.now();
   const ring = bufferFor(sourceId);
   const insight = insightIndexFor(sourceId).snapshot(now);
+  const disk = counters.diskAnalysis;
   const target = source?.command ?? source?.url ?? source?.path ?? "—";
   const recent = groups.slice(0, 5);
 
@@ -54,7 +55,7 @@ export function OverviewPanel({ sourceId, source, groups, onShowError }: {
     <div className="inspector-scroll overview-dock">
       <section className="dock-section panel">
         <h3>Source</h3>
-        <Kv label="state"><span className={`dock-state-${rt.status}`}>{rt.status}</span></Kv>
+        <Kv label="state"><span className={`dock-state-${rt.status}`}>{disk ? disk.state === "complete" ? "analyzed" : disk.state : rt.status}</span></Kv>
         <Kv label="kind">{source?.kind ?? "—"}</Kv>
         <Kv label="target"><span title={target}>{target}</span></Kv>
         {rt.pid !== undefined && <Kv label="pid">{rt.pid}</Kv>}
@@ -63,11 +64,16 @@ export function OverviewPanel({ sourceId, source, groups, onShowError }: {
       </section>
 
       <section className="dock-section panel">
-        <h3>Throughput</h3>
-        <Kv label="total lines">{fmtInt(counters.lines)}</Kv>
-        <Kv label="retained">{fmtInt(ring.length)}</Kv>
-        <Kv label="dropped">{fmtInt(counters.dropped)}</Kv>
-        <Kv label="lines/s">{insight.linesPerSec.toFixed(1)}</Kv>
+        <h3>{disk ? "File analysis" : "Throughput"}</h3>
+        <Kv label="total lines">{fmtInt(disk?.total ?? counters.lines)}</Kv>
+        {disk ? <>
+          <Kv label="analyzed">{fmtInt(disk.scanned)}</Kv>
+          {disk.error && <p role="alert">{disk.error}</p>}
+        </> : <>
+          <Kv label="retained">{fmtInt(ring.length)}</Kv>
+          <Kv label="dropped">{fmtInt(counters.dropped)}</Kv>
+          <Kv label="lines/s">{insight.linesPerSec.toFixed(1)}</Kv>
+        </>}
       </section>
 
       <section className="dock-section panel">
@@ -86,7 +92,7 @@ export function OverviewPanel({ sourceId, source, groups, onShowError }: {
         </div>
         {/* rt.errors counts occurrences (traces group to 1); errors60 counts err-leveled lines */}
         <Kv label="errors">{fmtInt(counters.errors)}{insight.errors60 ? ` · ${fmtInt(insight.errors60)} in 60s` : ""}</Kv>
-        <Kv label="warnings">{fmtInt(insight.totalWarns)}{insight.warns60 ? ` · ${fmtInt(insight.warns60)} in 60s` : ""}</Kv>
+        <Kv label="warnings">{fmtInt(disk?.warnings ?? insight.totalWarns)}{insight.warns60 ? ` · ${fmtInt(insight.warns60)} in 60s` : ""}</Kv>
         {recent.length > 0 && (
           <div className="dock-signal-list" aria-label="Recent error groups">
             {recent.map((group) => {

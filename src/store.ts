@@ -199,7 +199,7 @@ export const runtimeOf = (s: Pick<AppState, "runtimes">, id: string): SourceRunt
 /** The error dock belongs to source-bound tabs; other views keep the workspace wide. */
 export const inspectorAvailable = (s: Pick<AppState, "tabs" | "activeTabId">) => {
   const kind = s.tabs.find((tab) => tab.id === s.activeTabId)?.kind;
-  return kind === "source" || kind === "error-trace" || kind === "combined";
+  return kind === "source" || kind === "error-trace" || kind === "combined" || kind === "disk-file";
 };
 
 export const useApp = create<AppState>((set, get) => ({
@@ -567,9 +567,9 @@ export const useApp = create<AppState>((set, get) => ({
       if (!tab) return s;
       const transientId = tab.kind === "source" && tab.transient ? tab.sourceId : undefined;
       const idx = s.tabs.indexOf(tab);
-      const tabs = s.tabs.filter((t) => t.id !== id);
+      const tabs = s.tabs.filter((t) => t.id !== id && !(tab.kind === "disk-file" && t.kind === "error-trace" && t.sourceId === id));
       let activeTabId = s.activeTabId;
-      if (activeTabId === id) {
+      if (activeTabId === id || !tabs.some(t => t.id === activeTabId)) {
         const next = tabs[Math.min(idx, tabs.length - 1)];
         activeTabId = next?.id ?? "";
       }
@@ -699,7 +699,7 @@ export const useApp = create<AppState>((set, get) => ({
   jumpToLine: (sourceId, seq) =>
     set((s) => {
       // jumping from a trace tab must land on the log tab, where the line lives
-      const id = sourceTabId(sourceId);
+      const id = s.tabs.find(t => t.kind === "disk-file" && t.id === sourceId)?.id ?? sourceTabId(sourceId);
       return {
         jumpTarget: { sourceId, seq, nonce: (s.jumpTarget?.nonce ?? 0) + 1 },
         activeTabId: s.tabs.some((t) => t.id === id) ? id : s.activeTabId,

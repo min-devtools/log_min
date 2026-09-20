@@ -65,7 +65,9 @@ interface Props {
 
 /** Dedicated center tab tracing one error group: metadata, stack, captured ±10-line snippets. */
 export function ErrorTraceView({ sourceId, fingerprint, title, active }: Props) {
-  const source = useApp((s) => s.sources.find((x) => x.id === sourceId));
+  const savedSource = useApp((s) => s.sources.find((x) => x.id === sourceId));
+  const diskTab = useApp(s => s.tabs.find(t => t.kind === "disk-file" && t.id === sourceId));
+  const source = savedSource ?? (diskTab ? { id: diskTab.id, name: diskTab.title, kind: "file" as const, path: diskTab.disk!.path } : undefined);
   // hidden trace tabs unsubscribe from batches; activation flips the sentinel → one fresh paint
   const errorVersion = useApp((s) => (active ? s.errorVersions[sourceId] ?? 0 : -1));
   const bufVersion = useApp((s) => (active ? s.bufVersions[sourceId] ?? 0 : -1));

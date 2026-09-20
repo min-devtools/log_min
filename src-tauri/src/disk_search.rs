@@ -40,7 +40,7 @@ pub struct SearchResult {
     pub truncated: bool,
     pub cancelled: bool,
 }
-const MAX_HITS: usize = 1000;
+const MAX_HITS_PER_FILE: usize = 1000;
 const MAX_LINE: usize = 8 * 1024 * 1024;
 /// context lines kept on each side of a hit, and their preview length
 const CONTEXT: usize = 2;
@@ -137,6 +137,8 @@ fn scan_reader<R: Read>(
     result: &mut SearchResult,
 ) -> io::Result<()> {
     result.files += 1;
+    let first_hit = result.hits.len();
+    let mut file_truncated = false;
     let mut before: VecDeque<ContextLine> = VecDeque::with_capacity(CONTEXT + 1);
     // hits still collecting lines after them: (index into result.hits, lines wanted)
     let mut after: Vec<(usize, usize)> = Vec::new();
@@ -161,6 +163,9 @@ fn scan_reader<R: Read>(
                 *left -= 1;
                 *left > 0
             });
+            if file_truncated {
+                return !after.is_empty();
+            }
             let Some(m) = re.find(&text) else {
                 if before.len() == CONTEXT {
                     before.pop_front();
@@ -168,9 +173,11 @@ fn scan_reader<R: Read>(
                 before.push_back(ContextLine { line, text: excerpt(&text, 0, CONTEXT_CHARS) });
                 return true;
             };
-            if result.hits.len() == MAX_HITS {
+            if result.hits.len() - first_hit == MAX_HITS_PER_FILE {
                 result.truncated = true;
-                return false;
+                file_truncated = true;
+                // Finish retained hits' context, then continue with the next file.
+                return !after.is_empty();
             }
             let mut lines: Vec<ContextLine> = before.drain(..).collect();
             lines.push(ContextLine { line, text: excerpt(&text, m.start(), 1200) });
@@ -230,9 +237,6 @@ pub fn search(req: &SearchRequest, state: &SearchState) -> Result<SearchResult, 
             result.cancelled = true;
             break;
         }
-        if result.truncated {
-            break;
-        }
         let path = match next.take() {
             Some(p) => p,
             None => {
@@ -279,7 +283,7 @@ pub fn search(req: &SearchRequest, state: &SearchState) -> Result<SearchResult, 
             if is_zip(&mut file, &path).map_err(|e| e.to_string())? {
                 let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
                 for i in 0..archive.len() {
-                    if cancelled(req, state) || result.truncated {
+                    if cancelled(req, state) {
                         break;
                     }
                     match archive.by_index(i) {
@@ -446,6 +450,38 @@ mod tests {
         assert_eq!(search(&req, &SearchState::default()).unwrap().hits.len(), 1);
         req.query = "(".into();
         assert!(search(&req, &SearchState::default()).is_err());
+    }
+    #[test]
+    fn cap_does_not_hide_other_files_or_zip_members() {
+        let f = Fixture::new();
+        for name in ["one.log", "nested/two.log"] {
+            fs::write(f.0.join(name), "needle\n".repeat(1200)).unwrap();
+        }
+        let mut zip = zip::ZipWriter::new(fs::File::create(f.0.join("archive.zip")).unwrap());
+        for name in ["first.log", "second.log"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all("needle\n".repeat(1200).as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let r = search(&f.req("needle"), &SearchState::default()).unwrap();
+        assert_eq!(r.files, 4);
+        assert_eq!(r.hits.len(), 4000);
+        assert!(r.truncated);
+        for member in ["first.log", "second.log"] {
+            assert_eq!(r.hits.iter().filter(|h| h.member_name.as_deref() == Some(member)).count(), 1000);
+        }
+        // Even the last retained match has its full trailing context.
+        for hit in r.hits.iter().filter(|h| h.line == 1000) {
+            assert_eq!(hit.lines.last().unwrap().line, 1002);
+        }
+    }
+    #[test]
+    fn exactly_one_thousand_hits_is_not_truncated() {
+        let f = Fixture::new();
+        fs::write(f.0.join("log"), "needle\n".repeat(1000)).unwrap();
+        let r = search(&f.req("needle"), &SearchState::default()).unwrap();
+        assert_eq!(r.hits.len(), 1000);
+        assert!(!r.truncated);
     }
     #[test]
     fn caps_results_and_obeys_cancellation() {

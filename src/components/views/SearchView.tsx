@@ -71,7 +71,11 @@ export function SearchView({ active }: { active: boolean }) {
     setCollapsed(new Set());
     try {
       const found = await searchDisk(path, query, matchCase, regex);
-      if (id === request.current) setResult({ found, path, query, matchCase, regex });
+      if (id === request.current) {
+        setResult({ found, path, query, matchCase, regex });
+        // Large searches start with file headers so every file is easy to find.
+        if (found.hits.length > 1000) setCollapsed(new Set(groupHits(found.hits).map(groupKey)));
+      }
     } catch (e) {
       if (id === request.current) setError(String(e));
     } finally {
@@ -110,7 +114,7 @@ export function SearchView({ active }: { active: boolean }) {
   const status = busy
     ? "Searching… files stream from disk, ZIP members included. Cancel any time."
     : found
-      ? `${plural(found.hits.length, "match", "matches")}${found.truncated ? "+" : ""} in ${plural(groups.length, "file")} · ${fmtInt(found.files)} scanned · ${fmtInt(found.skipped)} skipped${found.cancelled ? " · cancelled" : ""}${found.truncated ? " · first 1 000 matches shown, narrow the query for more" : ""}`
+      ? `${plural(found.hits.length, "match", "matches")}${found.truncated ? "+" : ""} in ${plural(groups.length, "file")} · ${fmtInt(found.files)} scanned · ${fmtInt(found.skipped)} skipped${found.cancelled ? " · cancelled" : ""}${found.truncated ? " · up to 1 000 matches per file shown; other files still searched" : ""}`
       : "Searches every file under the path — subfolders, ZIP members and files without an extension. Enter to search.";
 
   return (

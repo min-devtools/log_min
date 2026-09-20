@@ -4,6 +4,9 @@ import { AnimatePresence } from "motion/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { diskClose, diskOpen, diskRead, PAGE, PageCache, pagesFor, type OpenedFile } from "../../lib/diskView";
 import { openDiskSearch, searchDisk } from "../../lib/diskSearch";
+import { analyzeDisk } from "../../lib/diskAnalysis";
+import { dropErrorIndex } from "../../lib/errors";
+import { dropArchive } from "../../lib/errorArchive";
 import { detectLevel } from "../../lib/trace";
 import { useKeepScroll } from "../../lib/useKeepScroll";
 import { estimateLogRowHeight, type RowMetrics } from "../../lib/wrapLayout";
@@ -28,13 +31,15 @@ const fallbackMetrics = (px: number): RowMetrics => ({ charW: px * 0.9231 * 0.6,
  */
 export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) {
   const disk = tab.disk!;
+  const analysis = useApp(s => s.runtimes[tab.id]?.diskAnalysis);
+  const inspected = useApp(s => s.inspectLine?.sourceId === tab.id ? s.inspectLine.seq : -1);
+  const jumpTarget = useApp(s => s.jumpTarget?.sourceId === tab.id ? s.jumpTarget : null);
   const rowH = useRowHeight();
   const showToast = useApp((s) => s.showToast);
   const uiFontSize = useApp((s) => s.uiFontSize);
   const editorFont = useApp((s) => s.editorFont);
   const [wrap, setWrap] = useState(() => localStorage.getItem(WRAP_KEY) !== "0");
   const [syntax, setSyntax] = useState(() => localStorage.getItem(SYNTAX_KEY) !== "0");
-  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { localStorage.setItem(WRAP_KEY, wrap ? "1" : "0"); }, [wrap]);
   useEffect(() => { localStorage.setItem(SYNTAX_KEY, syntax ? "1" : "0"); }, [syntax]);
   const [viewportWidth, setViewportWidth] = useState(900);
@@ -75,6 +80,32 @@ export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) 
     if (!opened) return;
     return () => { void diskClose(opened.id); };
   }, [opened]);
+
+  useEffect(() => {
+    if (!opened) return;
+    let stopped = false;
+    const publish = (p: import("../../lib/diskAnalysis").DiskAnalysisProgress) => {
+      if (stopped) return;
+      useApp.setState(s => ({
+        runtimes: { ...s.runtimes, [tab.id]: { status: "idle", lines: p.scanned, errors: p.errors, dropped: 0, diskAnalysis: p } },
+        errorVersions: { ...s.errorVersions, [tab.id]: (s.errorVersions[tab.id] ?? 0) + 1 },
+      }));
+    };
+    publish({ scanned: 0, total: opened.lines, errors: 0, warnings: 0, state: "scanning" });
+    void analyzeDisk(tab.id, opened, () => stopped, publish).catch(e => {
+      const p = useApp.getState().runtimes[tab.id]?.diskAnalysis;
+      if (p) publish({ ...p, state: "error", error: String(e) });
+    });
+    return () => {
+      stopped = true;
+      dropErrorIndex(tab.id); dropArchive(tab.id);
+      useApp.setState(s => {
+        const runtimes = { ...s.runtimes }, errorVersions = { ...s.errorVersions };
+        delete runtimes[tab.id]; delete errorVersions[tab.id];
+        return { runtimes, errorVersions, inspectLine: s.inspectLine?.sourceId === tab.id ? null : s.inspectLine };
+      });
+    };
+  }, [opened, tab.id]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -154,6 +185,10 @@ export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) 
     window.setTimeout(() => setFlashLine((f) => (f === line ? -1 : f)), 1500);
   }, [virtualizer]);
 
+  useEffect(() => {
+    if (active && opened && jumpTarget) jumpTo(jumpTarget.seq);
+  }, [active, opened, jumpTarget, jumpTo]);
+
   // line + query handed over by the Search tab or the folder tree
   useEffect(() => {
     if (!opened || disk.line === undefined) return;
@@ -199,14 +234,23 @@ export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) 
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); openSearch(); }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "f") {
+        const state = useApp.getState();
+        if (!state.rightCollapsed && state.dockTab.tab === "errors") return;
+        e.preventDefault(); openSearch();
+      }
       else if (e.key === "Escape" && searchOpen) setSearchOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [active, searchOpen]);
 
-  const onRowClick = useCallback(() => {}, []);
+  const publishLine = useCallback((l: LogLine) => {
+    useApp.getState().setInspectLine({ sourceId: tab.id, seq: l.seq, raw: l.raw, stream: l.stream, level: l.level, traceId: l.traceId });
+  }, [tab.id]);
+  const onRowClick = useCallback((l: LogLine) => {
+    if (!window.getSelection()?.toString()) publishLine(l);
+  }, [publishLine]);
   const onToggleExpand = useCallback((l: LogLine) => setExpanded((prev) => {
     const next = new Set(prev);
     if (next.has(l.seq)) next.delete(l.seq); else next.add(l.seq);
@@ -215,7 +259,10 @@ export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) 
   const onCopyRaw = useCallback((raw: string) => {
     void writeText(raw).then(() => showToast("Copied", "Raw line copied")).catch((e) => showToast("Copy failed", String(e), "err"));
   }, [showToast]);
-  const onInspect = useCallback((l: LogLine) => onCopyRaw(l.raw), [onCopyRaw]);
+  const onInspect = useCallback((l: LogLine) => {
+    publishLine(l);
+    useApp.getState().openInspector();
+  }, [publishLine]);
 
   const countText = regexInvalid ? "bad regex" : matches.length ? `${matchIdx + 1}/${fmtInt(matches.length)}${truncated ? "+" : ""}` : query ? "0" : "";
   const currentLine = matches.length ? matches[matchIdx] : -1;
@@ -231,19 +278,18 @@ export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) 
           </span>
         </div>
         <div className="log-toolbar-actions">
+          <ToolButton title={analysis?.error ?? "Overview, inspect, JSON and automatically captured errors"} onClick={() => {
+            useApp.getState().openInspector();
+            useApp.getState().dispatchDockTab({type: "manual", tab: "errors"});
+          }}><Icon name="zap" /> {analysis?.state === "scanning" ? `Analyzing ${Math.round(100 * analysis.scanned / Math.max(1, analysis.total))}%` : analysis?.state === "error" ? "Analysis failed" : `Errors ${fmtInt(analysis?.errors ?? 0)}`}</ToolButton>
           <ToolButton title="Find in this file (⌘F)" aria-label="Find in this file" onClick={openSearch}><Icon name="search" /> Find</ToolButton>
           <ToolButton title="Search the whole folder" onClick={() => openDiskSearch(dirName(disk.path))}><Icon name="search" /> Search folder</ToolButton>
-          <details className="log-tools-menu" open={menuOpen} onToggle={(e) => setMenuOpen((e.currentTarget as HTMLDetailsElement).open)}>
-            <summary className="tool-btn log-tools-summary" aria-label="View settings"><Icon name="settings" /> View</summary>
-            <div className="log-tools-popover">
-              <button type="button" className={`log-menu-item ${wrap ? "active" : ""}`} onClick={() => { setMenuOpen(false); setWrap((v) => !v); }}>
-                <Icon name="wrap-text" /> <span>Wrap long lines</span><kbd>{wrap ? "On" : "Off"}</kbd>
-              </button>
-              <button type="button" className={`log-menu-item ${syntax ? "active" : ""}`} onClick={() => { setMenuOpen(false); setSyntax((v) => !v); }}>
-                <Icon name="code" /> <span>Syntax colors</span><kbd>{syntax ? "On" : "Off"}</kbd>
-              </button>
-            </div>
-          </details>
+          <ToolButton title="Wrap long lines" aria-label="Wrap text" aria-pressed={wrap} className={wrap ? "active" : ""} onClick={() => setWrap((v) => !v)}>
+            <Icon name="wrap-text" /> Wrap
+          </ToolButton>
+          <ToolButton title="Syntax colors" aria-label="Syntax colors" aria-pressed={syntax} className={syntax ? "active" : ""} onClick={() => setSyntax((v) => !v)}>
+            <Icon name="code" /> Colors
+          </ToolButton>
         </div>
       </div>
       <AnimatePresence initial={false}>
@@ -285,7 +331,7 @@ export function DiskFileView({ tab, active }: { tab: TabDef; active: boolean }) 
                 start={item.start}
                 rowH={rowH}
                 syntax={syntax}
-                selected={false}
+                selected={inspected === line.seq}
                 current={currentLine === item.index}
                 flash={flashLine === item.index}
                 collapsed={line.raw.length > COLLAPSE_LEN && isJsonLike(line.raw) && !expanded.has(item.index)}

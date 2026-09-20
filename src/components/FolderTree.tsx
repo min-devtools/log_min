@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { listDir, listZip, type DirEntry } from "../lib/diskView";
 import { openDiskSearch } from "../lib/diskSearch";
@@ -25,6 +25,9 @@ function Node({ entry, depth, root }: { entry: TreeEntry; depth: number; root?: 
   const [open, setOpen] = useState(() => expandable && expanded.has(entry.path));
   const [children, setChildren] = useState<TreeEntry[] | null>(null);
   const [error, setError] = useState("");
+  const live = useRef(true);
+  const opening = useRef(false);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   useEffect(() => {
     if (!open || children) return;
@@ -37,15 +40,34 @@ function Node({ entry, depth, root }: { entry: TreeEntry; depth: number; root?: 
     return () => { live = false; };
   }, [open, children, entry.path, entry.kind]);
 
-  const activate = () => {
-    if (!expandable) {
-      useApp.getState().openDiskFile({ path: entry.path, member: entry.member ?? null, memberName: entry.member !== undefined ? entry.name : null });
-      return;
-    }
+  const toggle = () => {
     const next = !open;
     setOpen(next);
     remember(entry.path, next);
     if (next) { setError(""); setChildren(null); }
+  };
+  const activate = async () => {
+    if (!expandable) {
+      useApp.getState().openDiskFile({ path: entry.path, member: entry.member ?? null, memberName: entry.member !== undefined ? entry.name : null });
+      return;
+    }
+    if (entry.kind === "zip") {
+      if (opening.current) return;
+      opening.current = true;
+      try {
+        const members = await listZip(entry.path);
+        if (!live.current) return;
+        const expected = entry.name.replace(/\.zip$/i, "");
+        const member = members.find((m) => baseName(m.name) === expected)
+          ?? members.find((m) => /\.log$/i.test(m.name)) ?? members[0];
+        if (!member) { useApp.getState().showToast("Open ZIP", "This archive contains no files", "err"); return; }
+        useApp.getState().openDiskFile({ path: entry.path, member: member.index, memberName: member.name });
+      } catch (e) {
+        if (live.current) useApp.getState().showToast("Open ZIP", String(e), "err");
+      } finally { opening.current = false; }
+      return;
+    }
+    toggle();
   };
   const indent = 10 + depth * 14;
   return (
@@ -57,9 +79,13 @@ function Node({ entry, depth, root }: { entry: TreeEntry; depth: number; root?: 
         style={{ paddingLeft: indent }}
         title={entry.member !== undefined ? `${entry.path} ▸ ${entry.name}` : entry.path}
         onClick={activate}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void activate(); } }}
       >
-        <Icon name={expandable ? (open ? "chevron-down" : "chevron-right") : "docs"} className={entry.kind === "zip" ? "soft-orange" : expandable ? "soft-blue" : ""} />
+        {expandable ? (
+          <button type="button" className="tree-action tree-toggle" aria-label={`${open ? "Collapse" : "Expand"} ${entry.name}`} aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+            <Icon name={open ? "chevron-down" : "chevron-right"} className={entry.kind === "zip" ? "soft-orange" : "soft-blue"} />
+          </button>
+        ) : <Icon name="docs" />}
         <span>{entry.name}</span>
         <span className="tree-actions">
           {!expandable && entry.size > 0 && <span className="tree-size">{fmtSize(entry.size)}</span>}
@@ -85,6 +111,7 @@ function Node({ entry, depth, root }: { entry: TreeEntry; depth: number; root?: 
 /** Zed-style project panel: folders opened here stay in the sidebar and scope the Search tab */
 export function FolderTree() {
   const folders = useApp((s) => s.folders);
+  const dockCollapsed = useApp((s) => s.leftCollapsed);
   const choose = async () => {
     try {
       const picked = await pickPath({ directory: true, multiple: false, title: "Open a logs folder" });
@@ -93,6 +120,7 @@ export function FolderTree() {
       useApp.getState().showToast("Open folder", String(e), "err");
     }
   };
+  if (dockCollapsed) return null;
   return (
     <div className="group">
       <div className="group-title"><span>Folders</span><span>{folders.length ? String(folders.length) : ""}</span></div>

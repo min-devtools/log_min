@@ -2398,3 +2398,5 @@ body.light .docs-preview-editor { color: var(--editor-fg); }
 
 /* Disk viewer: rows whose page has not landed yet keep their slot */
 .disk-pending { opacity: 0; }
+
+.tree-toggle { opacity: 1; padding: 0; flex: none; }
